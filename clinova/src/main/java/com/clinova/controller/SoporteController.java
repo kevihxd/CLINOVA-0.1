@@ -30,8 +30,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -58,10 +62,10 @@ public class SoporteController {
         rootUploads = Paths.get(uploadsRootPath).toAbsolutePath().normalize();
     }
 
-    /** Lista todos los soportes de una hoja de vida */
+    /** Lista todos los soportes de una hoja de vida respetando el orden personalizado */
     @GetMapping("/hoja-vida/{hojaVidaId}")
     public ResponseEntity<List<Soporte>> listarPorHojaVida(@PathVariable Long hojaVidaId) {
-        return ResponseEntity.ok(soporteRepository.findByHojaVidaIdOrderByIdDesc(hojaVidaId));
+        return ResponseEntity.ok(soporteRepository.findByHojaVidaIdOrdenado(hojaVidaId));
     }
 
     /** Sube un nuevo documento soporte para una hoja de vida */
@@ -96,6 +100,10 @@ public class SoporteController {
 
             String rutaRelativa = "soportes/" + hojaVidaId + "/" + uniqueName;
 
+            // Si la carpeta ya tiene un orden personalizado, ubicar el nuevo soporte al principio
+            Integer minOrden = soporteRepository.findMinOrdenByHojaVidaIdAndTipoDocumento(hojaVidaId, tipoDocumento);
+            Integer ordenInicial = (minOrden != null) ? (minOrden - 1) : null;
+
             Soporte soporte = Soporte.builder()
                     .tipoDocumento(tipoDocumento)
                     .nombreArchivo(originalName != null ? originalName : uniqueName)
@@ -103,6 +111,7 @@ public class SoporteController {
                     .tamano(archivo.getSize())
                     .fechaCarga(LocalDateTime.now())
                     .estado("Vigente")
+                    .orden(ordenInicial)
                     .hojaVida(hojaVida)
                     .build();
 
@@ -195,7 +204,15 @@ public class SoporteController {
             }
 
             String catAnterior = soporte.getTipoDocumento();
-            soporte.setTipoDocumento(nuevaCategoria.trim());
+            String catDestino = nuevaCategoria.trim();
+            soporte.setTipoDocumento(catDestino);
+            if (soporte.getHojaVida() != null) {
+                Integer minOrdenDestino = soporteRepository.findMinOrdenByHojaVidaIdAndTipoDocumento(
+                        soporte.getHojaVida().getId(), catDestino);
+                soporte.setOrden(minOrdenDestino != null ? (minOrdenDestino - 1) : null);
+            } else {
+                soporte.setOrden(null);
+            }
             Soporte actualizado = soporteRepository.save(soporte);
 
             // Registrar en trazabilidad detallada
@@ -216,6 +233,65 @@ public class SoporteController {
             return ResponseEntity.ok(Map.of("status", "OK", "message", "Categoría actualizada correctamente", "data", actualizado));
         } catch (Exception e) {
             log.error("Error al actualizar categoría de soporte [id={}]: {}", id, e.getMessage(), e);
+            return ResponseEntity.status(500).body(Map.of("status", "ERROR", "message", e.getMessage()));
+        }
+    }
+
+    /** Persiste el orden personalizado de los soportes dentro de una carpeta de la hoja de vida */
+    @PutMapping("/reordenar")
+    @Transactional
+    public ResponseEntity<?> reordenarSoportes(
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal Usuario usuario) {
+        try {
+            if (body == null || body.get("hojaVidaId") == null || !(body.get("ordenIds") instanceof List<?> rawIds)) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "status", "ERROR",
+                        "message", "Debe enviar 'hojaVidaId' y la lista 'ordenIds' para guardar el orden."
+                ));
+            }
+
+            Long hojaVidaId = Long.valueOf(String.valueOf(body.get("hojaVidaId")));
+            Set<Long> idsOrdenados = new LinkedHashSet<>();
+            for (Object item : rawIds) {
+                if (item != null) {
+                    idsOrdenados.add(Long.valueOf(String.valueOf(item)));
+                }
+            }
+
+            if (idsOrdenados.isEmpty()) {
+                return ResponseEntity.ok(Map.of("status", "OK", "message", "Sin cambios de orden", "totalActualizados", 0));
+            }
+
+            List<Soporte> soportesHV = soporteRepository.findByHojaVidaId(hojaVidaId);
+            Map<Long, Soporte> mapaSoportes = new HashMap<>();
+            for (Soporte s : soportesHV) {
+                mapaSoportes.put(s.getId(), s);
+            }
+
+            List<Soporte> paraGuardar = new ArrayList<>();
+            int posicion = 0;
+            for (Long soporteId : idsOrdenados) {
+                Soporte s = mapaSoportes.get(soporteId);
+                if (s != null) {
+                    s.setOrden(posicion++);
+                    paraGuardar.add(s);
+                }
+            }
+
+            if (!paraGuardar.isEmpty()) {
+                soporteRepository.saveAll(paraGuardar);
+            }
+
+            log.info("Orden de soportes guardado [hojaVidaId={}, total={}, usuario={}]",
+                    hojaVidaId, paraGuardar.size(), usuario != null ? usuario.getUsername() : "autenticado");
+            return ResponseEntity.ok(Map.of(
+                    "status", "OK",
+                    "message", "Orden de soportes guardado correctamente",
+                    "totalActualizados", paraGuardar.size()
+            ));
+        } catch (Exception e) {
+            log.error("Error al reordenar soportes: {}", e.getMessage(), e);
             return ResponseEntity.status(500).body(Map.of("status", "ERROR", "message", e.getMessage()));
         }
     }

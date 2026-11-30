@@ -10,5 +10,6 @@ public record SoporteResponseDTO(
         Long tamano,
         LocalDateTime fechaCarga,
         String estado,
-        Long hojaVidaId
+        Long hojaVidaId,
+        Integer orden
 ) {}

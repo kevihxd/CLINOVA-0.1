@@ -67,7 +67,7 @@ public class SoporteService {
 
     @Transactional(readOnly = true)
     public List<SoporteResponseDTO> obtenerSoportesPorHojaVidaId(Long hojaVidaId) {
-        return soporteRepository.findByHojaVidaId(hojaVidaId).stream()
+        return soporteRepository.findByHojaVidaIdOrdenado(hojaVidaId).stream()
                 .map(this::mapearAResponseDTO)
                 .collect(Collectors.toList());
     }
@@ -141,7 +141,8 @@ public class SoporteService {
                 soporte.getTamano(),
                 soporte.getFechaCarga(),
                 soporte.getEstado(),
-                soporte.getHojaVida().getId()
+                soporte.getHojaVida().getId(),
+                soporte.getOrden()
         );
     }
 }

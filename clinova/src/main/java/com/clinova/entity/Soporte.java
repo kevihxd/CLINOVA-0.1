@@ -35,6 +35,9 @@ public class Soporte {
     @Column(length = 50)
     private String estado;
 
+    @Column(name = "orden")
+    private Integer orden;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "hoja_vida_id", nullable = true)
