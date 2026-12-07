@@ -75,7 +75,11 @@ public class InformesService {
     }
 
     private String primerCargo(HojaVida hv) {
-        if (hv == null || hv.getCargos() == null || hv.getCargos().isEmpty()) return "";
+        if (hv == null) return "";
+        if (hv.getUsuario() != null && hv.getUsuario().getCargo() != null && hv.getUsuario().getCargo().getNombre() != null) {
+            return hv.getUsuario().getCargo().getNombre();
+        }
+        if (hv.getCargos() == null || hv.getCargos().isEmpty()) return "";
         return hv.getCargos().get(0).getNombre();
     }
 
@@ -85,8 +89,19 @@ public class InformesService {
     }
 
     private String todosLosCargos(HojaVida hv) {
-        if (hv == null || hv.getCargos() == null || hv.getCargos().isEmpty()) return "";
-        return hv.getCargos().stream().map(Cargo::getNombre).collect(Collectors.joining(", "));
+        if (hv == null) return "";
+        java.util.LinkedHashMap<Long, String> ordenados = new java.util.LinkedHashMap<>();
+        if (hv.getUsuario() != null && hv.getUsuario().getCargo() != null && hv.getUsuario().getCargo().getId() != null) {
+            ordenados.put(hv.getUsuario().getCargo().getId(), hv.getUsuario().getCargo().getNombre());
+        }
+        if (hv.getCargos() != null) {
+            for (Cargo c : hv.getCargos()) {
+                if (c != null && c.getId() != null) {
+                    ordenados.putIfAbsent(c.getId(), c.getNombre());
+                }
+            }
+        }
+        return String.join(", ", ordenados.values());
     }
 
     private String todasLasSedes(HojaVida hv) {

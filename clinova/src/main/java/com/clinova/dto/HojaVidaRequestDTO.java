@@ -51,5 +51,6 @@ public record HojaVidaRequestDTO(
         String detalleVacunas,
 
         List<Long> cargosIds,
-        List<Long> sedesIds
+        List<Long> sedesIds,
+        Long cargoPrincipalId
 ) {}

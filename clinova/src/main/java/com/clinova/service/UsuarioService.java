@@ -188,12 +188,20 @@ public class UsuarioService {
             String estado = (estadoRaw.equals("ACTIVO") || estadoRaw.equals("CONTRATADO") || (estadoRaw.contains("ACTIVO") && !estadoRaw.contains("INACTIVO"))) ? "ACTIVO" : "INACTIVO";
             String sede = hv.getSedes() != null && !hv.getSedes().isEmpty() ? hv.getSedes().get(0).getNombre() : "N/A";
             
-            String cargo = "N/A";
-            if (hv.getCargos() != null && !hv.getCargos().isEmpty()) {
-                cargo = hv.getCargos().get(0).getNombre();
-            } else if (hv.getUsuario() != null && hv.getUsuario().getCargo() != null) {
-                cargo = hv.getUsuario().getCargo().getNombre();
+            java.util.LinkedHashMap<Long, String> cargosOrdenados = new java.util.LinkedHashMap<>();
+            if (hv.getUsuario() != null && hv.getUsuario().getCargo() != null && hv.getUsuario().getCargo().getId() != null) {
+                cargosOrdenados.put(hv.getUsuario().getCargo().getId(), hv.getUsuario().getCargo().getNombre());
             }
+            if (hv.getCargos() != null) {
+                for (Cargo c : hv.getCargos()) {
+                    if (c != null && c.getId() != null) {
+                        cargosOrdenados.putIfAbsent(c.getId(), c.getNombre());
+                    }
+                }
+            }
+            String cargo = !cargosOrdenados.isEmpty()
+                    ? String.join(" / ", cargosOrdenados.values())
+                    : "N/A";
             
             String documento = hv.getCedula();
             String tipoContrato = hv.getTipoContrato();
@@ -410,11 +418,14 @@ public class UsuarioService {
             usuarioExistente.setPassword(passwordEncoder.encode(dto.getPassword()));
         }
 
+        Long oldCargoId = usuarioExistente.getCargo() != null ? usuarioExistente.getCargo().getId() : null;
         if (dto.getCargoId() != null) {
             Cargo cargo = cargoRepository.findById(dto.getCargoId()).orElse(null);
             if (cargo != null) {
                 usuarioExistente.setCargo(cargo);
             }
+        } else {
+            usuarioExistente.setCargo(null);
         }
 
         Persona pExistente = usuarioExistente.getPersona();
@@ -454,15 +465,7 @@ public class UsuarioService {
             sedeRepository.findById(dto.getSedeId()).ifPresent(sedes::add);
         }
 
-        List<Cargo> cargosList = new ArrayList<>();
-        if (guardado.getCargo() != null) {
-            cargosList.add(guardado.getCargo());
-        }
-
         LocalDate fechaIngreso = parseLocalDate(dto.getFechaIngreso());
-        if (fechaIngreso == null) {
-            fechaIngreso = LocalDate.now();
-        }
 
         String currentUser = null;
         try {
@@ -482,6 +485,26 @@ public class UsuarioService {
         } else {
             hojaVida.setUsuario(guardado);
         }
+
+        if (fechaIngreso == null) {
+            fechaIngreso = hojaVida.getFechaIngreso() != null ? hojaVida.getFechaIngreso() : LocalDate.now();
+        }
+
+        java.util.LinkedHashMap<Long, Cargo> cargosSync = new java.util.LinkedHashMap<>();
+        if (guardado.getCargo() != null && guardado.getCargo().getId() != null) {
+            cargosSync.put(guardado.getCargo().getId(), guardado.getCargo());
+        }
+        if (hojaVida.getCargos() != null) {
+            for (Cargo existingCargo : hojaVida.getCargos()) {
+                if (existingCargo != null && existingCargo.getId() != null) {
+                    if (oldCargoId != null && oldCargoId.equals(existingCargo.getId())) {
+                        continue;
+                    }
+                    cargosSync.putIfAbsent(existingCargo.getId(), existingCargo);
+                }
+            }
+        }
+        List<Cargo> cargosList = new ArrayList<>(cargosSync.values());
 
         hojaVida.setNombres(nombres);
         hojaVida.setApellidos(apellidos);

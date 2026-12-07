@@ -23,9 +23,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -67,19 +72,15 @@ public class HojaVidaService {
             }
         }
 
-        Usuario usuario = null;
-        if (request.usuarioId() != null) {
-            usuario = usuarioRepository.findById(request.usuarioId())
-                    .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
-        }
+        Usuario usuario = resolverUsuarioAsociado(null, request.usuarioId(), request.cedula());
 
-        List<Cargo> cargos = (request.cargosIds() != null && !request.cargosIds().isEmpty())
-                ? cargoRepository.findAllById(request.cargosIds())
-                : new ArrayList<>();
+        List<Cargo> cargos = resolverCargosOrdenados(request.cargosIds(), request.cargoPrincipalId());
 
         List<Sede> sedes = (request.sedesIds() != null && !request.sedesIds().isEmpty())
                 ? sedeRepository.findAllById(request.sedesIds())
                 : new ArrayList<>();
+
+        LocalDate fechaIngresoSegura = request.fechaIngreso() != null ? request.fechaIngreso() : LocalDate.now();
 
         HojaVida hojaVida = HojaVida.builder()
                 .nombres(request.nombres())
@@ -96,7 +97,7 @@ public class HojaVidaService {
                 .cajaCompensacion(request.cajaCompensacion())
                 .salario(request.salario())
                 .subsidioTransporte(request.subsidioTransporte())
-                .fechaIngreso(request.fechaIngreso())
+                .fechaIngreso(fechaIngresoSegura)
                 .estado(request.estado())
                 .tipoContrato(request.tipoContrato())
                 .fechaRetiro(request.fechaRetiro())
@@ -114,6 +115,7 @@ public class HojaVidaService {
                 .build();
 
         HojaVida hojaVidaGuardada = hojaVidaRepository.save(hojaVida);
+        sincronizarCargoEnUsuario(usuario, cargos);
         return mapearAResponseDTO(hojaVidaGuardada);
     }
 
@@ -122,15 +124,9 @@ public class HojaVidaService {
         HojaVida hojaVida = hojaVidaRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Hoja de vida no encontrada"));
 
-        Usuario usuario = null;
-        if (request.usuarioId() != null) {
-            usuario = usuarioRepository.findById(request.usuarioId())
-                    .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
-        }
+        Usuario usuario = resolverUsuarioAsociado(hojaVida, request.usuarioId(), request.cedula() != null ? request.cedula() : hojaVida.getCedula());
 
-        List<Cargo> cargos = (request.cargosIds() != null && !request.cargosIds().isEmpty())
-                ? cargoRepository.findAllById(request.cargosIds())
-                : new ArrayList<>();
+        List<Cargo> cargos = resolverCargosOrdenados(request.cargosIds(), request.cargoPrincipalId());
 
         List<Sede> sedes = (request.sedesIds() != null && !request.sedesIds().isEmpty())
                 ? sedeRepository.findAllById(request.sedesIds())
@@ -138,6 +134,11 @@ public class HojaVidaService {
 
         String contratoAnterior = hojaVida.getTipoContrato();
         String contratoNuevo = request.tipoContrato();
+        String cargosAnteriores = hojaVida.getCargos() != null
+                ? hojaVida.getCargos().stream().map(Cargo::getNombre).collect(Collectors.joining(", "))
+                : "";
+        String cargosNuevos = cargos.stream().map(Cargo::getNombre).collect(Collectors.joining(", "));
+        boolean cargoCambio = !cargosAnteriores.equalsIgnoreCase(cargosNuevos);
 
         boolean vacunasCambiaron = (request.detalleVacunas() != null && !request.detalleVacunas().equals(hojaVida.getDetalleVacunas()))
                 || (request.perfilVacunacion() != null && !request.perfilVacunacion().equalsIgnoreCase(hojaVida.getPerfilVacunacion() != null ? hojaVida.getPerfilVacunacion() : ""));
@@ -149,6 +150,13 @@ public class HojaVidaService {
                     id, 
                     "CAMBIO_CONTRATO", 
                     "Cambio de Tipo de Contrato de [" + (contratoAnterior != null ? contratoAnterior : "N/A") + "] a [" + contratoNuevo + "]", 
+                    currentUser
+            );
+        } else if (cargoCambio) {
+            historialService.registrarHistorial(
+                    id,
+                    "CAMBIO_CARGO",
+                    "Cambio de Cargo(s) de [" + (!cargosAnteriores.isEmpty() ? cargosAnteriores : "N/A") + "] a [" + (!cargosNuevos.isEmpty() ? cargosNuevos : "N/A") + "]",
                     currentUser
             );
         } else if (vacunasCambiaron) {
@@ -181,7 +189,11 @@ public class HojaVidaService {
         hojaVida.setCajaCompensacion(request.cajaCompensacion());
         hojaVida.setSalario(request.salario());
         hojaVida.setSubsidioTransporte(request.subsidioTransporte());
-        hojaVida.setFechaIngreso(request.fechaIngreso());
+        if (request.fechaIngreso() != null) {
+            hojaVida.setFechaIngreso(request.fechaIngreso());
+        } else if (hojaVida.getFechaIngreso() == null) {
+            hojaVida.setFechaIngreso(LocalDate.now());
+        }
         hojaVida.setEstado(request.estado());
         hojaVida.setTipoContrato(request.tipoContrato());
         hojaVida.setFechaRetiro(request.fechaRetiro());
@@ -198,7 +210,67 @@ public class HojaVidaService {
         hojaVida.setSedes(sedes);
 
         HojaVida hojaVidaActualizada = hojaVidaRepository.save(hojaVida);
+        sincronizarCargoEnUsuario(usuario, cargos);
         return mapearAResponseDTO(hojaVidaActualizada);
+    }
+
+    private Usuario resolverUsuarioAsociado(HojaVida hojaVidaExistente, Long requestUsuarioId, String cedula) {
+        if (requestUsuarioId != null) {
+            Usuario encontrado = usuarioRepository.findById(requestUsuarioId).orElse(null);
+            if (encontrado != null) {
+                return encontrado;
+            }
+        }
+        if (hojaVidaExistente != null && hojaVidaExistente.getUsuario() != null) {
+            return hojaVidaExistente.getUsuario();
+        }
+        if (cedula != null && !cedula.trim().isEmpty()) {
+            String doc = cedula.trim();
+            return usuarioRepository.findByPersona_NumeroDocumento(doc)
+                    .or(() -> usuarioRepository.findByUsername(doc))
+                    .orElse(null);
+        }
+        return null;
+    }
+
+    private List<Cargo> resolverCargosOrdenados(List<Long> cargosIds, Long cargoPrincipalId) {
+        LinkedHashSet<Long> idsOrdenados = new LinkedHashSet<>();
+        if (cargoPrincipalId != null) {
+            idsOrdenados.add(cargoPrincipalId);
+        }
+        if (cargosIds != null) {
+            for (Long cid : cargosIds) {
+                if (cid != null) {
+                    idsOrdenados.add(cid);
+                }
+            }
+        }
+        if (idsOrdenados.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Map<Long, Cargo> porId = new LinkedHashMap<>();
+        for (Cargo c : cargoRepository.findAllById(idsOrdenados)) {
+            porId.put(c.getId(), c);
+        }
+        List<Cargo> ordenados = new ArrayList<>();
+        for (Long cid : idsOrdenados) {
+            Cargo c = porId.get(cid);
+            if (c != null) {
+                ordenados.add(c);
+            }
+        }
+        return ordenados;
+    }
+
+    private void sincronizarCargoEnUsuario(Usuario usuario, List<Cargo> cargosOrdenados) {
+        if (usuario == null) return;
+        Cargo cargoPrincipal = (cargosOrdenados != null && !cargosOrdenados.isEmpty()) ? cargosOrdenados.get(0) : null;
+        Long actualId = usuario.getCargo() != null ? usuario.getCargo().getId() : null;
+        Long nuevoId = cargoPrincipal != null ? cargoPrincipal.getId() : null;
+        if (!Objects.equals(actualId, nuevoId)) {
+            usuario.setCargo(cargoPrincipal);
+            usuarioRepository.save(usuario);
+        }
     }
 
     @Transactional
@@ -275,9 +347,32 @@ public class HojaVidaService {
     private HojaVidaResponseDTO mapearAResponseDTO(HojaVida hojaVida) {
         Long usuarioId = hojaVida.getUsuario() != null ? hojaVida.getUsuario().getId() : null;
 
-        List<CargoDTO> cargosDTO = hojaVida.getCargos() != null ? hojaVida.getCargos().stream()
-                .map(c -> new CargoDTO(c.getId(), c.getNombre()))
-                .collect(Collectors.toList()) : new ArrayList<>();
+        Long principalId = (hojaVida.getUsuario() != null && hojaVida.getUsuario().getCargo() != null)
+                ? hojaVida.getUsuario().getCargo().getId()
+                : null;
+
+        List<CargoDTO> cargosDTO = new ArrayList<>();
+        LinkedHashSet<Long> vistos = new LinkedHashSet<>();
+        if (hojaVida.getCargos() != null) {
+            for (Cargo c : hojaVida.getCargos()) {
+                if (c != null && c.getId() != null && vistos.add(c.getId())) {
+                    cargosDTO.add(new CargoDTO(c.getId(), c.getNombre()));
+                }
+            }
+        }
+        if (principalId != null && cargosDTO.size() > 1) {
+            int idx = -1;
+            for (int i = 0; i < cargosDTO.size(); i++) {
+                if (Objects.equals(cargosDTO.get(i).id(), principalId)) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx > 0) {
+                CargoDTO principalDto = cargosDTO.remove(idx);
+                cargosDTO.add(0, principalDto);
+            }
+        }
 
         List<SedeDTO> sedesDTO = hojaVida.getSedes() != null ? hojaVida.getSedes().stream()
                 .map(s -> new SedeDTO(s.getId(), s.getNombre()))
