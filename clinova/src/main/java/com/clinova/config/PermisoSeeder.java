@@ -27,6 +27,7 @@ public class PermisoSeeder implements CommandLineRunner {
             // Talento Humano
             "HOJAS_VIDA", "INCAPACIDADES", "CURSOS", "PERFILES_CARGOS",
             "SEMAFORIZACION", "REPORTE_ESTADOS", "ORGANIGRAMA", "TIPO_DOCUMENTO_TH",
+            "VACANTES", "BANCO_HOJAS_VIDA",
             // Hojas de Vida (Submódulos)
             "HOJAS_VIDA_NOMINA", "HOJAS_VIDA_PROVEEDORES",
             // Gestión Documental / Procesos

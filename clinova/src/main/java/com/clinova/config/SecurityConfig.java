@@ -36,6 +36,13 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/v1/auth/**").permitAll()
+                        .requestMatchers(
+                                "/uploads/.reclutamiento_privado/**",
+                                "/api/uploads/.reclutamiento_privado/**",
+                                "/api/v1/uploads/.reclutamiento_privado/**"
+                        ).denyAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/vacantes").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/public/postulaciones").permitAll()
                         .requestMatchers("/uploads/**", "/api/uploads/**", "/api/v1/uploads/**").permitAll()
                         .requestMatchers("/api/v1/documentos/descargar/**", "/api/v1/documentos/*/historial", "/api/v1/documentos/debug-files", "/api/v1/documentos/debug-doc/**", "/api/v1/documentos/auditoria-integral", "/api/v1/auditoria/**", "/api/v1/documentos/bulk-delete").permitAll()
                         .requestMatchers("/api/v1/sedes", "/api/v1/sedes/**").permitAll()

@@ -77,4 +77,17 @@ public class EmailService {
             throw new RuntimeException("Error al enviar el correo electrónico: " + e.getMessage());
         }
     }
+
+    public void enviarCorreoHtml(String destinatario, String asunto, String htmlBody) {
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setTo(destinatario);
+            helper.setSubject(asunto);
+            helper.setText(htmlBody, true);
+            mailSender.send(message);
+        } catch (Exception e) {
+            throw new RuntimeException("Error al enviar el correo HTML: " + e.getMessage(), e);
+        }
+    }
 }
