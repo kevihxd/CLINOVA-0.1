@@ -43,7 +43,13 @@ public class PermisoSeeder implements CommandLineRunner {
             // Actas e Informes
             "ACTAS", "PLANTILLAS_ACTAS", "INFORMES",
             // Apoyo Terapéutico (Módulo dedicado Kubapp / Adjuntos)
-            "APOYO_TERAPEUTICO"
+            "APOYO_TERAPEUTICO",
+            // Gestión de Procesos SIG
+            "SIG_TRATAMIENTO_ACCIONES",
+            "SIG_RIESGO_ADMINISTRATIVO",
+            "SIG_RIESGO_AMFE",
+            "SIG_INDICADORES",
+            "SIG_GESTION_CAMBIO"
         };
 
         String[] acciones = {"CREAR", "MODIFICAR", "ELIMINAR", "VER"};
