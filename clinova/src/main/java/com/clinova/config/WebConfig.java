@@ -16,7 +16,16 @@ public class WebConfig implements WebMvcConfigurer {
         String envOrigins = System.getenv("CORS_ALLOWED_ORIGINS");
         String[] origins = (envOrigins != null && !envOrigins.trim().isEmpty())
                 ? envOrigins.split(",")
-                : new String[]{"*"};
+                : new String[]{
+                    "https://clinovahouse.clinicalhouse.co",
+                    "http://clinovahouse.clinicalhouse.co",
+                    "https://clinova.clinicalhouse.co",
+                    "http://clinova.clinicalhouse.co",
+                    "https://*.clinicalhouse.co",
+                    "https://apiclinovavps.clinicalhouse.co",
+                    "http://localhost:*",
+                    "http://127.0.0.1:*"
+                };
 
         registry.addMapping("/**")
                 .allowedOriginPatterns(origins)

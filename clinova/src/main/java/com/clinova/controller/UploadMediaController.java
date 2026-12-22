@@ -25,46 +25,65 @@ public class UploadMediaController {
     private final FileLocatorService fileLocator;
     private final Path rootUploads = Paths.get("uploads").toAbsolutePath().normalize();
 
+    private final Path dockerUploads = Paths.get("/app/uploads").toAbsolutePath().normalize();
+
+    private boolean isSafePath(Path candidate) {
+        if (candidate == null) return false;
+        Path norm = candidate.toAbsolutePath().normalize();
+        String lower = norm.toString().toLowerCase();
+        if (lower.contains(".reclutamiento_privado")) {
+            return false;
+        }
+        return norm.startsWith(rootUploads) || norm.startsWith(dockerUploads);
+    }
+
     @GetMapping({"/uploads/**", "/api/uploads/**", "/api/v1/uploads/**"})
     public ResponseEntity<Resource> serveMedia(HttpServletRequest request) {
         try {
             String uri = request.getRequestURI();
-            String relative = uri.replaceAll("^(/api/v1)?/uploads/?", "");
+            String relative = uri.replaceAll("^(/api(/v1)?)?/uploads/?", "");
 
-            // 1. Probar ruta directa en rootUploads (ej. uploads/fotos/..., uploads/files/...)
+            // Bloquear Path Traversal y cualquier acceso a carpetas privadas de reclutamiento
+            if (relative.isBlank() || relative.contains("..") || relative.contains("\\")
+                    || relative.toLowerCase().contains(".reclutamiento_privado")) {
+                log.warn("Bloqueo de acceso no autorizado a ruta multimedia: {}", uri);
+                return ResponseEntity.status(403).build();
+            }
+
+            // 1. Probar ruta directa en rootUploads (ej. uploads/fotos/..., uploads/files/..., uploads/actas_img/...)
             Path direct = rootUploads.resolve(relative).normalize();
-            if (Files.exists(direct) && Files.isReadable(direct) && !Files.isDirectory(direct)) {
+            if (isSafePath(direct) && Files.exists(direct) && Files.isReadable(direct) && !Files.isDirectory(direct)) {
                 return streamFile(direct);
             }
 
             // 2. Probar ruta directa en /app/uploads (Docker VPS)
-            Path dockerDirect = Paths.get("/app/uploads").resolve(relative).normalize();
-            if (Files.exists(dockerDirect) && Files.isReadable(dockerDirect) && !Files.isDirectory(dockerDirect)) {
+            Path dockerDirect = dockerUploads.resolve(relative).normalize();
+            if (isSafePath(dockerDirect) && Files.exists(dockerDirect) && Files.isReadable(dockerDirect) && !Files.isDirectory(dockerDirect)) {
                 return streamFile(dockerDirect);
             }
 
-            // 3. Búsqueda inteligente en el índice de memoria (resuelve cualquier subcarpeta)
+            // 3. Búsqueda inteligente en el índice de memoria (resuelve cualquier subcarpeta permitida)
             Path indexed = fileLocator.buscarArchivo(relative);
-            if (indexed != null && Files.exists(indexed) && Files.isReadable(indexed) && !Files.isDirectory(indexed)) {
+            if (indexed != null && isSafePath(indexed) && Files.exists(indexed) && Files.isReadable(indexed) && !Files.isDirectory(indexed)) {
                 return streamFile(indexed);
             }
 
             // 4. Fallback: Búsqueda solo por nombre de archivo
             String filename = Paths.get(relative).getFileName().toString();
             Path filenameMatch = fileLocator.buscarArchivo(filename);
-            if (filenameMatch != null && Files.exists(filenameMatch) && Files.isReadable(filenameMatch) && !Files.isDirectory(filenameMatch)) {
+            if (filenameMatch != null && isSafePath(filenameMatch) && Files.exists(filenameMatch) && Files.isReadable(filenameMatch) && !Files.isDirectory(filenameMatch)) {
                 return streamFile(filenameMatch);
             }
 
             // 5. Fallback en subcarpetas conocidas
-            String[] subcarpetas = {"fotos", "files/thu_talento/hdv_fotos", "documentos", "files/Formatos/1", "files/Documentos/1", "soportes"};
+            String[] subcarpetas = {"actas_img", "fotos", "files/thu_talento/hdv_fotos", "documentos", "files/Formatos/1", "files/Documentos/1", "soportes"};
             for (String sub : subcarpetas) {
                 Path subPath = rootUploads.resolve(sub).resolve(filename).normalize();
-                if (Files.exists(subPath) && Files.isReadable(subPath) && !Files.isDirectory(subPath)) {
+                if (isSafePath(subPath) && Files.exists(subPath) && Files.isReadable(subPath) && !Files.isDirectory(subPath)) {
                     return streamFile(subPath);
                 }
-                Path dockerSub = Paths.get("/app/uploads").resolve(sub).resolve(filename).normalize();
-                if (Files.exists(dockerSub) && Files.isReadable(dockerSub) && !Files.isDirectory(dockerSub)) {
+                Path dockerSub = dockerUploads.resolve(sub).resolve(filename).normalize();
+                if (isSafePath(dockerSub) && Files.exists(dockerSub) && Files.isReadable(dockerSub) && !Files.isDirectory(dockerSub)) {
                     return streamFile(dockerSub);
                 }
             }

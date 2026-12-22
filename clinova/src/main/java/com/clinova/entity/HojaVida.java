@@ -64,7 +64,7 @@ public class HojaVida {
     @Column(length = 20)
     private String subsidioTransporte;
 
-    @Column(length = 500)
+    @Column(columnDefinition = "TEXT")
     private String fotoUrl;
 
     @Column(nullable = false)

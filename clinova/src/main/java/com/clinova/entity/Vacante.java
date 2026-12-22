@@ -26,12 +26,12 @@ public class Vacante {
     @Column(nullable = false, length = 180)
     private String titulo;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "cargo_id")
     @JsonIgnoreProperties({"hibernateLazyInitializer", "handler", "permisos", "reportaA", "areaSemaforizacion"})
     private Cargo cargo;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sede_id")
     @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private Sede sede;

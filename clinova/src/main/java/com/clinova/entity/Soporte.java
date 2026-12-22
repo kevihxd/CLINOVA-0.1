@@ -23,7 +23,7 @@ public class Soporte {
     @Column(nullable = false, length = 255)
     private String nombreArchivo;
 
-    @Column(nullable = false, length = 500)
+    @Column(nullable = false, columnDefinition = "TEXT")
     private String rutaArchivo;
 
     @Column(nullable = false)

@@ -142,7 +142,7 @@ public class Documento {
     private String observaciones;
 
     // --- Archivo Físico Kawak Backup ---
-    @Column(name = "ruta_archivo_local", length = 500)
+    @Column(name = "ruta_archivo_local", columnDefinition = "TEXT")
     private String rutaArchivoLocal;
 
     @Column(name = "extension_archivo", length = 10)

@@ -291,7 +291,7 @@ public class DocumentoController {
     @GetMapping("/debug-files")
     public ResponseEntity<?> debugFiles(@RequestParam(value = "q", required = false) String query) {
         Map<String, Object> debugInfo = new LinkedHashMap<>();
-        debugInfo.put("jarVersion", "v15-vacantesBancoHv-20261218");
+        debugInfo.put("jarVersion", "v16-securityPerfActas-20261222");
         debugInfo.put("fileIndexSize", fileLocator.getIndexSize());
         debugInfo.put("rootUploads", fileLocator.getRootUploads());
         if (query != null && !query.isBlank()) {

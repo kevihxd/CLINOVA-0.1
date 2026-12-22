@@ -25,16 +25,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleRuntime(RuntimeException ex) {
         log.error("Error en tiempo de ejecucion: {}", ex.getMessage(), ex);
         String msg = ex.getMessage() != null ? ex.getMessage() : "Error en la solicitud";
-        Map<String, String> body = new HashMap<>();
-        body.put("status", "ERROR");
-        body.put("message", msg);
-        
+
         // Si es una validación explícita de negocio, responder 400 Bad Request
-        if (msg.contains("existe") || msg.contains("no encontrado") || msg.contains("requerido") || msg.contains("inválid") || msg.contains("invalida")) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+        if (msg.contains("existe") || msg.contains("no encontrado") || msg.contains("no encontrada")
+                || msg.contains("requerido") || msg.contains("requerida")
+                || msg.contains("inválid") || msg.contains("invalida")
+                || msg.contains("permiso")) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("status", "ERROR", "message", msg));
         }
-        
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
+
+        // En errores inesperados 500, no exponer detalles internos de SQL o servidor al cliente
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of("status", "ERROR", "message", "Ocurrió un error interno al procesar la solicitud."));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -49,6 +52,6 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleGeneral(Exception ex) {
         log.error("Error no controlado: {}", ex.getMessage(), ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(Map.of("status", "ERROR", "message", ex.getMessage() != null ? ex.getMessage() : "Error interno del servidor"));
+                .body(Map.of("status", "ERROR", "message", "Error interno del servidor."));
     }
 }

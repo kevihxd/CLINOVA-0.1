@@ -27,7 +27,7 @@ public class ExperienciaLaboral {
     private LocalDate fechaInicio;
 
     private LocalDate fechaFin;
-    @Column(length = 500)
+    @Column(columnDefinition = "TEXT")
     private String funciones;
 
     @ManyToOne(fetch = FetchType.LAZY)

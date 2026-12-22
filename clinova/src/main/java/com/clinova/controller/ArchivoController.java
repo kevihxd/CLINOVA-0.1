@@ -25,7 +25,15 @@ public class ArchivoController {
     @GetMapping("/{nombreArchivo:.+}")
     public ResponseEntity<Resource> descargarArchivo(@PathVariable String nombreArchivo) {
         try {
-            Path filePath = Paths.get(storagePath).resolve(nombreArchivo).normalize();
+            if (nombreArchivo == null || nombreArchivo.contains("..") || nombreArchivo.contains("/") || nombreArchivo.contains("\\")
+                    || nombreArchivo.toLowerCase().contains(".reclutamiento_privado")) {
+                return ResponseEntity.badRequest().build();
+            }
+            Path rootPath = Paths.get(storagePath).toAbsolutePath().normalize();
+            Path filePath = rootPath.resolve(nombreArchivo).normalize();
+            if (!filePath.startsWith(rootPath)) {
+                return ResponseEntity.status(403).build();
+            }
             Resource resource = new UrlResource(filePath.toUri());
 
             if (!resource.exists() || !resource.isReadable()) {

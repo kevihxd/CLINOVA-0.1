@@ -38,7 +38,7 @@ public class ApoyoTerapeuticoAdjunto {
     @Column(name = "nombre_archivo_original", nullable = false, length = 255)
     private String nombreArchivoOriginal;
 
-    @Column(name = "ruta_almacenamiento", nullable = false, length = 500)
+    @Column(name = "ruta_almacenamiento", nullable = false, columnDefinition = "TEXT")
     private String rutaAlmacenamiento;
 
     @Column(name = "content_type", length = 100)

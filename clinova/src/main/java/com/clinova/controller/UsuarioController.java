@@ -5,6 +5,7 @@ import com.clinova.dto.UsuarioRequestDTO;
 import com.clinova.entity.*;
 import com.clinova.repository.PermisoRepository;
 import com.clinova.repository.UsuarioRepository;
+import com.clinova.service.CachedUserDetailsService;
 import com.clinova.service.UsuarioService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,7 @@ public class UsuarioController {
     private final UsuarioService usuarioService;
     private final UsuarioRepository usuarioRepository;
     private final PermisoRepository permisoRepository;
+    private final CachedUserDetailsService cachedUserDetailsService;
 
     @GetMapping
     @Transactional(readOnly = true)
@@ -107,6 +109,7 @@ public class UsuarioController {
             return ResponseEntity.badRequest().body(Map.of("message", "La nueva contraseña es requerida"));
         }
         usuarioService.cambiarPasswordPrimerIngreso(principal.getId(), nuevaPassword);
+        cachedUserDetailsService.evictUser(principal.getUsername());
         return ResponseEntity.ok(Map.of("message", "Contraseña cambiada exitosamente"));
     }
 
@@ -125,11 +128,30 @@ public class UsuarioController {
         return parts.length > 1 ? parts[1] : null;
     }
 
+    private boolean tienePermisoGestionUsuarios(Usuario principal, String permisoEspecifico) {
+        if (principal == null) return false;
+        if (principal.getRol() == Role.ADMIN || principal.getRol() == Role.HR_MANAGER) return true;
+        return principal.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority())
+                        || "ROLE_HR_MANAGER".equals(a.getAuthority())
+                        || permisoEspecifico.equals(a.getAuthority()));
+    }
+
     @PutMapping("/me")
-    public ResponseEntity<Map<String, Object>> actualizarPerfil(
+    public ResponseEntity<?> actualizarPerfil(
             @AuthenticationPrincipal Usuario usuario,
             @RequestBody UsuarioRequestDTO dto) {
+        if (usuario == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        // Seguridad: evitar auto-escalación de privilegios desde /me
+        dto.setRol(null);
+        dto.setCargoId(null);
+        dto.setUsername(null);
+        dto.setEstado(null);
+        dto.setPassword(null);
         Usuario u = usuarioService.actualizarUsuario(usuario.getId(), dto);
+        cachedUserDetailsService.evictUser(u.getUsername());
         return ResponseEntity.ok(usuarioService.mapearUsuarioADTO(u));
     }
 
@@ -146,29 +168,44 @@ public class UsuarioController {
     }
 
     @PostMapping
-    public ResponseEntity<Map<String, Object>> crear(@RequestBody UsuarioRequestDTO dto) {
-        log.info("Creando nuevo usuario: {}", dto.getUsername() != null ? dto.getUsername() : "N/A");
+    public ResponseEntity<?> crear(@RequestBody UsuarioRequestDTO dto, @AuthenticationPrincipal Usuario principal) {
+        if (!tienePermisoGestionUsuarios(principal, "USUARIOS_CREAR")) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "No tiene permisos para crear usuarios"));
+        }
+        log.info("Creando nuevo usuario: {} (por {})", dto.getUsername() != null ? dto.getUsername() : "N/A", principal.getUsername());
         Usuario u = usuarioService.crearUsuario(dto);
+        cachedUserDetailsService.evictUser(u.getUsername());
         return ResponseEntity.ok(usuarioService.mapearUsuarioADTO(u));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Map<String, Object>> actualizar(@PathVariable Long id, @RequestBody UsuarioRequestDTO dto) {
-        log.info("Actualizando usuario id={}", id);
+    public ResponseEntity<?> actualizar(@PathVariable Long id, @RequestBody UsuarioRequestDTO dto, @AuthenticationPrincipal Usuario principal) {
+        if (!tienePermisoGestionUsuarios(principal, "USUARIOS_MODIFICAR")) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "No tiene permisos para modificar usuarios"));
+        }
+        log.info("Actualizando usuario id={} (por {})", id, principal.getUsername());
         Usuario u = usuarioService.actualizarUsuario(id, dto);
+        cachedUserDetailsService.evictAll();
         return ResponseEntity.ok(usuarioService.mapearUsuarioADTO(u));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> eliminar(@PathVariable Long id) {
-        log.info("Eliminando usuario id={}", id);
+    public ResponseEntity<?> eliminar(@PathVariable Long id, @AuthenticationPrincipal Usuario principal) {
+        if (!tienePermisoGestionUsuarios(principal, "USUARIOS_ELIMINAR")) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "No tiene permisos para eliminar usuarios"));
+        }
+        if (principal.getId() != null && principal.getId().equals(id)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "No puede eliminar su propio usuario activo"));
+        }
+        log.info("Eliminando usuario id={} (por {})", id, principal.getUsername());
         try {
             usuarioService.eliminarUsuario(id);
+            cachedUserDetailsService.evictAll();
             return ResponseEntity.noContent().build();
         } catch (Exception e) {
             log.error("Error al eliminar usuario id={}: {}", id, e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "No se pudo eliminar el usuario: " + e.getMessage()));
+                    .body(Map.of("message", "No se pudo eliminar el usuario."));
         }
     }
 
@@ -254,6 +291,7 @@ public class UsuarioController {
                 : List.of();
         u.setPermisosDirectos(new HashSet<>(nuevos));
         usuarioRepository.save(u);
+        cachedUserDetailsService.evictUser(u.getUsername());
         log.info("Permisos directos actualizados para usuario id={} ({}) por {}: {} permisos asignados",
                 u.getId(), u.getUsername(), principal != null ? principal.getUsername() : "SYSTEM", nuevos.size());
         return ResponseEntity.ok(Map.of(

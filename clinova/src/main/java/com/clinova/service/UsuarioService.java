@@ -547,6 +547,9 @@ public class UsuarioService {
 
     @Transactional
     public void eliminarUsuario(Long id) {
+        if (id == null) {
+            throw new IllegalArgumentException("ID de usuario requerido");
+        }
         try {
             // 1. Obtener IDs relacionados antes de tocar cualquier cosa
             Long personaId = null;
@@ -557,59 +560,58 @@ public class UsuarioService {
                 if (p != null) personaId = ((Number) p).longValue();
             } catch (Exception ignored) {}
 
-            List<Number> hvIds = new ArrayList<>();
+            List<Long> hvIds = new ArrayList<>();
             try {
                 @SuppressWarnings("unchecked")
                 List<Object> results = entityManager.createNativeQuery("SELECT id FROM hojas_vida WHERE usuario_id = :id")
                         .setParameter("id", id)
                         .getResultList();
                 for (Object obj : results) {
-                    if (obj != null) hvIds.add((Number) obj);
+                    if (obj != null) hvIds.add(((Number) obj).longValue());
                 }
             } catch (Exception ignored) {}
 
             // Limpiar la persistencia de Hibernate para que no retenga entidades sucias en memoria
             entityManager.clear();
 
-            // Deshabilitar temporalmente chequeos de claves foráneas
+            // Deshabilitar temporalmente chequeos de claves foráneas con restauración garantizada en finally
             entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 0").executeUpdate();
+            try {
+                // 2. Eliminar todas las tablas hijas de la Hoja de Vida (nombres reales de @Table + parámetros seguros)
+                for (Long hid : hvIds) {
+                    entityManager.createNativeQuery("DELETE FROM hojas_vida_cargos WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM hojas_vida_sedes WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM grupo_distribucion_integrantes WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM soportes WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM educacion WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM experiencia_laboral WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM cursos WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM hojas_vida_historial WHERE hoja_vida_id = :hid").setParameter("hid", hid).executeUpdate();
+                    entityManager.createNativeQuery("DELETE FROM hojas_vida WHERE id = :hid").setParameter("hid", hid).executeUpdate();
+                }
+                entityManager.createNativeQuery("DELETE FROM hojas_vida WHERE usuario_id = :id").setParameter("id", id).executeUpdate();
 
-            // 2. Eliminar todas las tablas hijas de la Hoja de Vida
-            for (Number hvId : hvIds) {
-                long hid = hvId.longValue();
-                entityManager.createNativeQuery("DELETE FROM hojas_vida_cargos WHERE hoja_vida_id = " + hid).executeUpdate();
-                entityManager.createNativeQuery("DELETE FROM hojas_vida_sedes WHERE hoja_vida_id = " + hid).executeUpdate();
-                entityManager.createNativeQuery("DELETE FROM soportes WHERE hoja_vida_id = " + hid).executeUpdate();
-                entityManager.createNativeQuery("DELETE FROM educaciones WHERE hoja_vida_id = " + hid).executeUpdate();
-                entityManager.createNativeQuery("DELETE FROM experiencias_laborales WHERE hoja_vida_id = " + hid).executeUpdate();
-                entityManager.createNativeQuery("DELETE FROM cursos WHERE hoja_vida_id = " + hid).executeUpdate();
-                try {
-                    entityManager.createNativeQuery("DELETE FROM hojas_vida_historial WHERE hoja_vida_id = " + hid).executeUpdate();
-                } catch (Exception ignored) {}
-                entityManager.createNativeQuery("DELETE FROM hojas_vida WHERE id = " + hid).executeUpdate();
+                // 3. Eliminar asignaciones, permisos directos y dependencias del usuario
+                entityManager.createNativeQuery("DELETE FROM usuario_permisos WHERE usuario_id = :id").setParameter("id", id).executeUpdate();
+                entityManager.createNativeQuery("DELETE FROM curso_asignado WHERE usuario_id = :id").setParameter("id", id).executeUpdate();
+                entityManager.createNativeQuery("DELETE FROM incapacidades WHERE usuario_id = :id").setParameter("id", id).executeUpdate();
+                entityManager.createNativeQuery("UPDATE comentarios_acta SET autor_id = NULL WHERE autor_id = :id").setParameter("id", id).executeUpdate();
+
+                // 4. Eliminar registros de vacunas asociados a la persona
+                if (personaId != null) {
+                    entityManager.createNativeQuery("DELETE FROM registro_vacuna WHERE persona_id = :pid").setParameter("pid", personaId).executeUpdate();
+                }
+
+                // 5. Eliminar usuario
+                entityManager.createNativeQuery("DELETE FROM usuarios WHERE id = :id").setParameter("id", id).executeUpdate();
+
+                // 6. Eliminar persona
+                if (personaId != null) {
+                    entityManager.createNativeQuery("DELETE FROM personas WHERE id = :pid").setParameter("pid", personaId).executeUpdate();
+                }
+            } finally {
+                entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
             }
-            entityManager.createNativeQuery("DELETE FROM hojas_vida WHERE usuario_id = " + id).executeUpdate();
-
-            // 3. Eliminar asignaciones y dependencias del usuario
-            entityManager.createNativeQuery("DELETE FROM curso_asignados WHERE usuario_id = " + id).executeUpdate();
-            entityManager.createNativeQuery("DELETE FROM incapacidades WHERE usuario_id = " + id).executeUpdate();
-            entityManager.createNativeQuery("UPDATE comentarios_actas SET autor_id = NULL WHERE autor_id = " + id).executeUpdate();
-
-            // 4. Eliminar registros de vacunas asociados a la persona
-            if (personaId != null) {
-                entityManager.createNativeQuery("DELETE FROM registro_vacuna WHERE persona_id = " + personaId).executeUpdate();
-            }
-
-            // 5. Eliminar usuario
-            entityManager.createNativeQuery("DELETE FROM usuarios WHERE id = " + id).executeUpdate();
-
-            // 6. Eliminar persona
-            if (personaId != null) {
-                entityManager.createNativeQuery("DELETE FROM personas WHERE id = " + personaId).executeUpdate();
-            }
-
-            // Restaurar chequeos de claves foráneas
-            entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
 
             // Limpiar de nuevo el EntityManager para que Hibernate no intente flush de entidades fantasmas
             entityManager.clear();

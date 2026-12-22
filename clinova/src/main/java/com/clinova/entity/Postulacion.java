@@ -66,7 +66,7 @@ public class Postulacion {
     private String nombreArchivoHv;
 
     @JsonIgnore
-    @Column(name = "ruta_archivo_privado", nullable = false, length = 500)
+    @Column(name = "ruta_archivo_privado", nullable = false, columnDefinition = "TEXT")
     private String rutaArchivoPrivado;
 
     @Column(name = "tamano_archivo")

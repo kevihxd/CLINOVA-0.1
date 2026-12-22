@@ -6,27 +6,104 @@ import com.clinova.entity.Role;
 import com.clinova.entity.Usuario;
 import com.clinova.repository.ActaRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ActaService {
 
+    private static final Pattern BASE64_IMG_PATTERN = Pattern.compile(
+            "src=([\"'])data:image/(png|jpeg|jpg|gif|webp);base64,([A-Za-z0-9+/=\\r\\n\\s]+)\\1",
+            Pattern.CASE_INSENSITIVE
+    );
+
     private final ActaRepository actaRepository;
     private final ActaHistorialService actaHistorialService;
+
+    @Value("${uploads.root-path:uploads}")
+    private String uploadsRootPath;
+
+    @Value("${clinova.public-api-url:https://apiclinovavps.clinicalhouse.co}")
+    private String publicApiUrl;
+
+    /**
+     * Extrae imágenes incrustadas en base64 dentro del HTML del acta y las guarda en disco
+     * (uploads/actas_img/) para evitar inflar la tabla actas en MySQL.
+     */
+    private String extraerImagenesBase64(String html) {
+        if (html == null || !html.contains("data:image/")) {
+            return html;
+        }
+        try {
+            Path imgDir = Paths.get(uploadsRootPath, "actas_img").toAbsolutePath().normalize();
+            Files.createDirectories(imgDir);
+            String baseUrl = publicApiUrl.replaceAll("/+$", "");
+
+            Matcher matcher = BASE64_IMG_PATTERN.matcher(html);
+            StringBuilder sb = new StringBuilder();
+            int extraidas = 0;
+
+            while (matcher.find()) {
+                String quote = matcher.group(1);
+                String rawExt = matcher.group(2).toLowerCase();
+                String ext = "jpeg".equals(rawExt) ? "jpg" : rawExt;
+                String b64 = matcher.group(3).replaceAll("\\s+", "");
+
+                try {
+                    byte[] bytes = Base64.getDecoder().decode(b64);
+                    if (bytes.length == 0 || bytes.length > 20 * 1024 * 1024) {
+                        matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                        continue;
+                    }
+                    String filename = "acta_" + UUID.randomUUID().toString().replace("-", "") + "." + ext;
+                    Path target = imgDir.resolve(filename).normalize();
+                    if (!target.startsWith(imgDir)) {
+                        matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                        continue;
+                    }
+                    Files.write(target, bytes);
+                    String publicSrc = "src=" + quote + baseUrl + "/api/v1/uploads/actas_img/" + filename + quote;
+                    matcher.appendReplacement(sb, Matcher.quoteReplacement(publicSrc));
+                    extraidas++;
+                } catch (Exception imgErr) {
+                    log.warn("No se pudo extraer una imagen base64 del acta: {}", imgErr.getMessage());
+                    matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                }
+            }
+            matcher.appendTail(sb);
+            if (extraidas > 0) {
+                log.info("Extraídas {} imágenes base64 de acta hacia uploads/actas_img/", extraidas);
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            log.warn("Error preparando carpeta de imágenes de actas: {}", e.getMessage());
+            return html;
+        }
+    }
 
     @Transactional
     public ActaDTO crearActa(ActaDTO actaDTO, Usuario usuarioAutenticado) {
         String creador = usuarioAutenticado != null ? usuarioAutenticado.getUsername() : "Sistema";
+        String contenidoLimpio = extraerImagenesBase64(actaDTO.contenidoHtml());
         Acta acta = Acta.builder()
                 .titulo(actaDTO.titulo())
-                .contenidoHtml(actaDTO.contenidoHtml())
+                .contenidoHtml(contenidoLimpio)
                 .estado(actaDTO.estado())
                 .tipo(actaDTO.tipo())
                 .responsable(actaDTO.responsable() != null && !actaDTO.responsable().isEmpty() ? actaDTO.responsable() : creador)
@@ -105,7 +182,7 @@ public class ActaService {
 
         acta.setTitulo(actaDTO.titulo());
         if (actaDTO.contenidoHtml() != null) {
-            acta.setContenidoHtml(actaDTO.contenidoHtml());
+            acta.setContenidoHtml(extraerImagenesBase64(actaDTO.contenidoHtml()));
         }
         acta.setEstado(actaDTO.estado());
         acta.setTipo(actaDTO.tipo());
