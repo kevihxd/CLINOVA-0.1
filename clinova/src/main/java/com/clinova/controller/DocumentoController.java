@@ -69,8 +69,9 @@ public class DocumentoController {
         try {
             List<com.clinova.dto.DocumentoListDTO> lista = repository.findAllLightweight();
             if (usuario != null && !permissionEvaluator.isAdmin(usuario)) {
+                java.util.Set<String> userDescriptors = permissionEvaluator.getUserDescriptors(usuario);
                 lista = lista.stream()
-                        .filter(d -> permissionEvaluator.canView(d.visualizacion(), usuario))
+                        .filter(d -> permissionEvaluator.hasPermissionWithDescriptors(d.visualizacion(), userDescriptors, false))
                         .toList();
             }
             return ResponseEntity.ok(new StructureResponses<>("SUCCESS", "Listado obtenido", lista));
@@ -85,8 +86,9 @@ public class DocumentoController {
         try {
             List<com.clinova.dto.DocumentoListDTO> lista = repository.findAllObsoletosLightweight();
             if (usuario != null && !permissionEvaluator.isAdmin(usuario)) {
+                java.util.Set<String> userDescriptors = permissionEvaluator.getUserDescriptors(usuario);
                 lista = lista.stream()
-                        .filter(d -> permissionEvaluator.canView(d.visualizacion(), usuario))
+                        .filter(d -> permissionEvaluator.hasPermissionWithDescriptors(d.visualizacion(), userDescriptors, false))
                         .toList();
             }
             return ResponseEntity.ok(new StructureResponses<>("SUCCESS", "Obsoletos obtenidos", lista));

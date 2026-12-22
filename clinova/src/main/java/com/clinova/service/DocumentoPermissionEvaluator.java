@@ -5,9 +5,11 @@ import com.clinova.repository.GrupoDistribucionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @RequiredArgsConstructor
@@ -16,29 +18,28 @@ public class DocumentoPermissionEvaluator {
 
     private final GrupoDistribucionRepository grupoRepository;
 
-    /**
-     * Evalúa si un usuario tiene un permiso específico (visualizacion, impresion, descargaOriginal, descargaPdf)
-     * basándose en la lista CSV de grupos, cargos o usuarios almacenada en el campo.
-     */
-    public boolean hasPermission(String permissionField, Usuario usuario) {
-        if (usuario == null) {
-            // Usuario anónimo / sin sesión: solo si es explícitamente público
-            return isPublic(permissionField);
-        }
+    private static final long DESCRIPTOR_CACHE_TTL_MS = 60_000L;
 
-        // 1. Superadmin o Rol ADMIN / Gestor de Calidad siempre tiene acceso total
-        if (isAdmin(usuario)) {
+    private record CachedDescriptors(Set<String> descriptors, long expiresAt) {}
+    private final Map<String, CachedDescriptors> descriptorCache = new ConcurrentHashMap<>();
+
+    public void evictCache() {
+        descriptorCache.clear();
+    }
+
+    /**
+     * Evalúa permisos usando descriptores precalculados (O(1) consultas DB para listados masivos).
+     */
+    public boolean hasPermissionWithDescriptors(String permissionField, Set<String> userDescriptors, boolean isAdmin) {
+        if (isAdmin) {
             return true;
         }
-
-        // 2. Si el campo está vacío o es nulo -> por defecto no tiene acceso a menos que sea un documento público
         if (permissionField == null || permissionField.trim().isEmpty()) {
             return false;
         }
 
         String fieldTrimmed = permissionField.trim();
 
-        // 3. Casos globales de Kawak
         if (isPublic(fieldTrimmed)) {
             return true;
         }
@@ -48,11 +49,10 @@ public class DocumentoPermissionEvaluator {
         if (fieldTrimmed.equalsIgnoreCase("SI") || fieldTrimmed.equalsIgnoreCase("TRUE")) {
             return true;
         }
+        if (userDescriptors == null || userDescriptors.isEmpty()) {
+            return false;
+        }
 
-        // 4. Obtener descriptores del usuario: nombres, cédula, cargo y grupos a los que pertenece
-        Set<String> userDescriptors = getUserDescriptors(usuario);
-
-        // 5. Comparar descriptores contra la lista requerida en permissionField (separada por comas)
         String[] tokens = fieldTrimmed.split(",");
         for (String token : tokens) {
             String normToken = normalize(token);
@@ -70,6 +70,41 @@ public class DocumentoPermissionEvaluator {
         }
 
         return false;
+    }
+
+    /**
+     * Evalúa si un usuario tiene un permiso específico (visualizacion, impresion, descargaOriginal, descargaPdf)
+     * basándose en la lista CSV de grupos, cargos o usuarios almacenada en el campo.
+     */
+    public boolean hasPermission(String permissionField, Usuario usuario) {
+        if (usuario == null) {
+            // Usuario anónimo / sin sesión: solo si es explícitamente público
+            return isPublic(permissionField);
+        }
+
+        // 1. Superadmin o Rol ADMIN / Gestor de Calidad siempre tiene acceso total
+        if (isAdmin(usuario)) {
+            return true;
+        }
+
+        // 2. Casos triviales antes de resolver descriptores
+        if (permissionField == null || permissionField.trim().isEmpty()) {
+            return false;
+        }
+        String fieldTrimmed = permissionField.trim();
+        if (isPublic(fieldTrimmed)) {
+            return true;
+        }
+        if (fieldTrimmed.equalsIgnoreCase("NO") || fieldTrimmed.equalsIgnoreCase("FALSE")) {
+            return false;
+        }
+        if (fieldTrimmed.equalsIgnoreCase("SI") || fieldTrimmed.equalsIgnoreCase("TRUE")) {
+            return true;
+        }
+
+        // 3. Obtener descriptores del usuario (cacheados 60s para evitar N+1)
+        Set<String> userDescriptors = getUserDescriptors(usuario);
+        return hasPermissionWithDescriptors(fieldTrimmed, userDescriptors, false);
     }
 
     public boolean canView(String visualizacion, Usuario usuario) {
@@ -116,9 +151,17 @@ public class DocumentoPermissionEvaluator {
         return false;
     }
 
+    @Transactional(readOnly = true)
     public Set<String> getUserDescriptors(Usuario usuario) {
         Set<String> descriptors = new HashSet<>();
         if (usuario == null) return descriptors;
+
+        String cacheKey = (usuario.getId() != null ? usuario.getId() : "") + ":" + (usuario.getUsername() != null ? usuario.getUsername() : "") + ":" + (usuario.getCargo() != null ? usuario.getCargo().getId() : "");
+        CachedDescriptors cached = descriptorCache.get(cacheKey);
+        long now = System.currentTimeMillis();
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.descriptors();
+        }
 
         // Username
         if (usuario.getUsername() != null) {
@@ -151,14 +194,13 @@ public class DocumentoPermissionEvaluator {
             descriptors.add(normalize(cargoNombre));
         }
 
-        // Grupos de Distribución (Directos e Influidos por Cargo)
+        // Grupos de Distribución (Directos e Influidos por Cargo) — 1 sola query con EntityGraph
         try {
-            List<GrupoDistribucion> todosGrupos = grupoRepository.findAll();
+            List<GrupoDistribucion> todosGrupos = grupoRepository.findAllActiveWithMembers();
             Long hojaVidaId = usuario.getHojaVida() != null ? usuario.getHojaVida().getId() : null;
             Long cargoId = usuario.getCargo() != null ? usuario.getCargo().getId() : null;
 
             for (GrupoDistribucion g : todosGrupos) {
-                if (g.getActivo() != null && !g.getActivo()) continue;
                 String gNorm = normalize(g.getNombre());
                 if (gNorm.equals("CLINICAL HOUSE- TODOS")) {
                     descriptors.add(gNorm);
@@ -184,7 +226,12 @@ public class DocumentoPermissionEvaluator {
             log.warn("Error al resolver grupos para usuario {}: {}", usuario.getUsername(), e.getMessage());
         }
 
-        return descriptors;
+        Set<String> immutable = Collections.unmodifiableSet(descriptors);
+        if (descriptorCache.size() > 500) {
+            descriptorCache.clear();
+        }
+        descriptorCache.put(cacheKey, new CachedDescriptors(immutable, now + DESCRIPTOR_CACHE_TTL_MS));
+        return immutable;
     }
 
     private boolean coincideCargoConGrupo(String nombreCargo, String nombreGrupo) {
