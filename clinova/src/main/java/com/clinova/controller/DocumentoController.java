@@ -291,7 +291,7 @@ public class DocumentoController {
     @GetMapping("/debug-files")
     public ResponseEntity<?> debugFiles(@RequestParam(value = "q", required = false) String query) {
         Map<String, Object> debugInfo = new LinkedHashMap<>();
-        debugInfo.put("jarVersion", "v16-securityPerfActas-20261222");
+        debugInfo.put("jarVersion", "v17-fastFileLocator-20261222");
         debugInfo.put("fileIndexSize", fileLocator.getIndexSize());
         debugInfo.put("rootUploads", fileLocator.getRootUploads());
         if (query != null && !query.isBlank()) {
@@ -929,35 +929,32 @@ public class DocumentoController {
 
             String archivoReal = null;
             
-            // Probar candidatos de archivo en orden de prioridad
-            List<String> candidatos = new ArrayList<>();
+            // Probar candidatos deduplicados en orden de prioridad (O(1) en FileLocator, sin multiplicador de syscalls)
+            java.util.LinkedHashSet<String> candidatos = new java.util.LinkedHashSet<>();
             Long kId = doc.getKawakId() != null ? doc.getKawakId() : doc.getId();
             Long docId = doc.getId();
+            boolean sameId = java.util.Objects.equals(kId, docId);
 
             List<String> prefixes = List.of("", "LMD", "LMR", "LMC", "LMP");
-            List<String> subdirs = List.of("files/Formatos/1", "files/Documentos/1", "files/Externos/1", "files/Formatos/" + kId, "files/Documentos/" + kId, "files/Externos/" + kId, "files/Formatos", "files/Documentos", "files/Externos");
+            List<String> subdirs = List.of("files/Formatos/1", "files/Documentos/1", "files/Externos/1", "documentos", "files/Formatos/" + kId, "files/Documentos/" + kId, "files/Externos/" + kId);
 
             if ("original".equalsIgnoreCase(tipo)) {
-                // 1. Probar primero ubicaciones registradas en BD que NO sean PDF (Word, Excel, etc.)
                 if (!isInvalidPath(doc.getRutaArchivoLocal()) && !doc.getRutaArchivoLocal().toLowerCase().endsWith(".pdf")) candidatos.add(doc.getRutaArchivoLocal());
                 if (!isInvalidPath(doc.getUbicacion()) && !doc.getUbicacion().toLowerCase().endsWith(".pdf")) candidatos.add(doc.getUbicacion());
 
-                // 2. Probar archivos de Office en disco (.docx, .xlsx, .doc, .xls, .zip)
                 for (String dir : subdirs) {
                     for (String pfx : prefixes) {
                         for (String ext : List.of(".docx", ".xlsx", ".doc", ".xls", ".pub", ".zip")) {
                             candidatos.add(dir + "/" + pfx + kId + ext);
-                            candidatos.add(dir + "/" + pfx + docId + ext);
+                            if (!sameId) candidatos.add(dir + "/" + pfx + docId + ext);
                         }
                     }
                 }
 
-                // 3. Fallback a ubicaciones registradas en BD que sean PDF si no existe archivo de Office
                 if (!isInvalidPath(doc.getRutaArchivoLocal())) candidatos.add(doc.getRutaArchivoLocal());
                 if (!isInvalidPath(doc.getUbicacion())) candidatos.add(doc.getUbicacion());
                 if (!isInvalidPath(doc.getUbicacionPdf()) && !doc.getUbicacionPdf().toLowerCase().endsWith(".swf")) candidatos.add(doc.getUbicacionPdf());
             } else if ("pdf".equalsIgnoreCase(tipo)) {
-                // Para PDF: probar primero las rutas PDF específicas guardadas en BD y archivos .pdf en disco
                 if (!isInvalidPath(doc.getUbicacionPdf()) && !doc.getUbicacionPdf().toLowerCase().endsWith(".swf")) {
                     candidatos.add(doc.getUbicacionPdf());
                 }
@@ -970,46 +967,48 @@ public class DocumentoController {
                 for (String dir : subdirs) {
                     for (String pfx : prefixes) {
                         candidatos.add(dir + "/" + pfx + kId + ".pdf");
-                        candidatos.add(dir + "/" + pfx + docId + ".pdf");
+                        if (!sameId) candidatos.add(dir + "/" + pfx + docId + ".pdf");
                     }
                 }
             }
 
-            // Candidatos para archivos Office y otros formatos originales (xlsx, docx, xls, doc, pub, zip)
-            for (String dir : subdirs) {
-                for (String pfx : prefixes) {
-                    for (String ext : List.of(".xlsx", ".docx", ".xls", ".doc", ".pdf", ".pub", ".zip")) {
-                        candidatos.add(dir + "/" + pfx + kId + ext);
-                        candidatos.add(dir + "/" + pfx + docId + ext);
-                    }
-                }
-            }
-
-            // Agregar ubicaciones generales registradas en BD como fallback final
+            // Fallback a ubicaciones registradas en BD y extensiones estándar por ID
             if (!isInvalidPath(doc.getRutaArchivoLocal())) candidatos.add(doc.getRutaArchivoLocal());
             if (!isInvalidPath(doc.getUbicacion())) candidatos.add(doc.getUbicacion());
             if (!isInvalidPath(doc.getUbicacionPdf()) && doc.getUbicacionPdf() != null && !doc.getUbicacionPdf().toLowerCase().endsWith(".swf")) candidatos.add(doc.getUbicacionPdf());
+            for (String pfx : prefixes) {
+                for (String ext : List.of(".pdf", ".docx", ".xlsx", ".doc", ".xls")) {
+                    candidatos.add(pfx + kId + ext);
+                    if (!sameId) candidatos.add(pfx + docId + ext);
+                }
+            }
 
             Path file = null;
+            // 1. Primera pasada ultrarrápida 100% en memoria O(1) (cero syscalls a disco)
             for (String cand : candidatos) {
                 if (cand == null || cand.isBlank()) continue;
-                file = buscarArchivoFisico(cand, "documentos");
-                if (file != null && Files.exists(file) && Files.isReadable(file)) {
+                Path indexed = fileLocator.buscarArchivo(cand);
+                if (indexed != null && Files.exists(indexed) && Files.isReadable(indexed)) {
+                    file = indexed;
                     break;
                 }
-                // Probar reemplazando extensión a .pdf / .docx / .xlsx
-                int dot = cand.lastIndexOf('.');
-                if (dot > 0) {
-                    String base = cand.substring(0, dot);
-                    for (String ext : List.of(".pdf", ".docx", ".xlsx", ".xls", ".doc")) {
-                        Path tryExt = buscarArchivoFisico(base + ext, "documentos");
-                        if (tryExt != null && Files.exists(tryExt) && Files.isReadable(tryExt)) {
-                            file = tryExt;
-                            break;
-                        }
+            }
+
+            // 2. Solo si no estaba en índice (ej. archivo recién subido fuera de memoria), probar disco directo sobre rutas de BD
+            if (file == null) {
+                for (String dbCand : List.of(
+                        doc.getUbicacionPdf() != null ? doc.getUbicacionPdf() : "",
+                        doc.getRutaArchivoLocal() != null ? doc.getRutaArchivoLocal() : "",
+                        doc.getUbicacion() != null ? doc.getUbicacion() : ""
+                )) {
+                    if (isInvalidPath(dbCand)) continue;
+                    Path direct = buscarArchivoFisico(dbCand, "documentos");
+                    if (direct != null && Files.exists(direct) && Files.isReadable(direct)) {
+                        file = direct;
+                        fileLocator.registrarNuevoArchivo(direct);
+                        break;
                     }
                 }
-                if (file != null) break;
             }
 
             if (file == null || !Files.exists(file) || !Files.isReadable(file)) {

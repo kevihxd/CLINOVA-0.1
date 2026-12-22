@@ -9,13 +9,22 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
 public class FileLocatorService {
+
+    private static final Set<String> IGNORED_DIRS = Set.of(
+        "actas_img",
+        ".reclutamiento_privado",
+        "backups",
+        ".git"
+    );
 
     @Value("${uploads.root-path:uploads}")
     private String uploadsRootPath;
@@ -25,55 +34,72 @@ public class FileLocatorService {
 
     @PostConstruct
     public void initIndex() {
+        // Deduplicar raíces canónicas para no escanear el mismo árbol de disco varias veces
+        Set<Path> uniqueRoots = new LinkedHashSet<>();
         List<Path> candidateRoots = List.of(
             Paths.get(uploadsRootPath).toAbsolutePath().normalize(),
             Paths.get("/app/uploads").toAbsolutePath().normalize(),
             Paths.get("/opt/clinova/uploads").toAbsolutePath().normalize(),
-            Paths.get("/opt/clinova").toAbsolutePath().normalize(),
             Paths.get("uploads").toAbsolutePath().normalize(),
             Paths.get("..", "uploads").toAbsolutePath().normalize(),
             Paths.get(System.getProperty("user.home"), "Desktop", "Clinova", "uploads")
         );
-
-        for (Path root : candidateRoots) {
-            if (Files.exists(root) && Files.isDirectory(root)) {
-                log.info("Indexando archivos desde directorio raíz: {}", root);
-                if (rootUploads == null) rootUploads = root;
+        for (Path p : candidateRoots) {
+            if (Files.exists(p) && Files.isDirectory(p)) {
                 try {
-                    Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
-                        @Override
-                        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                            if (!Files.isDirectory(file)) {
-                                String fileName = file.getFileName().toString().toLowerCase();
-                                fileIndex.putIfAbsent(fileName, file);
-
-                                try {
-                                    Path relativeToUploads = root.relativize(file);
-                                    String relativePath = relativeToUploads.toString().replace("\\", "/").toLowerCase();
-                                    fileIndex.putIfAbsent(relativePath, file);
-
-                                    if (relativePath.startsWith("data/")) {
-                                        fileIndex.putIfAbsent(relativePath.substring(5), file);
-                                    }
-                                    if (relativePath.startsWith("uploads/")) {
-                                        fileIndex.putIfAbsent(relativePath.substring(8), file);
-                                    }
-                                    if (relativePath.startsWith("uploads/data/")) {
-                                        fileIndex.putIfAbsent(relativePath.substring(13), file);
-                                    }
-                                } catch (Exception ignored) {}
-                            }
-                            return FileVisitResult.CONTINUE;
-                        }
-
-                        @Override
-                        public FileVisitResult visitFileFailed(Path file, IOException exc) {
-                            return FileVisitResult.CONTINUE;
-                        }
-                    });
+                    uniqueRoots.add(p.toRealPath());
                 } catch (IOException e) {
-                    log.error("Error indexando directorio {}: {}", root, e.getMessage());
+                    uniqueRoots.add(p);
                 }
+            }
+        }
+
+        for (Path root : uniqueRoots) {
+            log.info("Indexando archivos desde directorio raíz: {}", root);
+            if (rootUploads == null) rootUploads = root;
+            try {
+                Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                        Path dirName = dir.getFileName();
+                        if (dirName != null && IGNORED_DIRS.contains(dirName.toString().toLowerCase())) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                        if (!Files.isDirectory(file)) {
+                            String fileName = file.getFileName().toString().toLowerCase();
+                            fileIndex.putIfAbsent(fileName, file);
+
+                            try {
+                                Path relativeToUploads = root.relativize(file);
+                                String relativePath = relativeToUploads.toString().replace("\\", "/").toLowerCase();
+                                fileIndex.putIfAbsent(relativePath, file);
+
+                                if (relativePath.startsWith("data/")) {
+                                    fileIndex.putIfAbsent(relativePath.substring(5), file);
+                                }
+                                if (relativePath.startsWith("uploads/")) {
+                                    fileIndex.putIfAbsent(relativePath.substring(8), file);
+                                }
+                                if (relativePath.startsWith("uploads/data/")) {
+                                    fileIndex.putIfAbsent(relativePath.substring(13), file);
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+            } catch (IOException e) {
+                log.error("Error indexando directorio {}: {}", root, e.getMessage());
             }
         }
         log.info("Escaneo masivo de documentos completado. Total archivos indexados en memoria: {}", fileIndex.size());
@@ -118,14 +144,7 @@ public class FileLocatorService {
             }
         }
 
-        // 4. Búsqueda por sufijo exacto de ruta (requiere separador para evitar falsos positivos)
-        for (Map.Entry<String, Path> entry : fileIndex.entrySet()) {
-            String entryKey = entry.getKey();
-            if (entryKey.equals(key) || entryKey.equals(justName) || entryKey.endsWith("/" + key) || entryKey.endsWith("/" + justName) || entryKey.endsWith("\\" + key) || entryKey.endsWith("\\" + justName)) {
-                return entry.getValue();
-            }
-        }
-
+        // Todas las búsquedas son estrictamente O(1) en HashMap (evita escaneos lineales O(N) que bloquean CPU)
         log.debug("Archivo no encontrado en índice: '{}'", nombreUbicacion);
         return null;
     }

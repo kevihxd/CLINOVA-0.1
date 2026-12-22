@@ -100,8 +100,14 @@ public class UploadMediaController {
         Resource resource = new UrlResource(path.toUri());
         MediaType mediaType = MediaTypeFactory.getMediaType(resource).orElse(MediaType.APPLICATION_OCTET_STREAM);
 
+        String pathStr = path.toString().replace("\\", "/").toLowerCase();
+        String cacheControl = (pathStr.contains("/actas_img/") || pathStr.contains("/fotos/"))
+                ? "public, max-age=604800, immutable"
+                : "private, max-age=300";
+
         return ResponseEntity.ok()
                 .contentType(mediaType)
+                .header(HttpHeaders.CACHE_CONTROL, cacheControl)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + path.getFileName().toString() + "\"")
                 .body(resource);
     }
