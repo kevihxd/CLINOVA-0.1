@@ -50,6 +50,7 @@ def run_mysql(sql: str, raw: bool = False) -> str:
         "docker", "exec", "-i", MYSQL_CONTAINER,
         "mysql", f"-u{MYSQL_USER}", f"-p{MYSQL_PASS}",
         "--default-character-set=utf8mb4",
+        "--max_allowed_packet=512M",
         "-N",
     ]
     if raw:
@@ -80,6 +81,12 @@ def main():
     if not args.dry_run:
         os.makedirs(UPLOADS_IMG_DIR, exist_ok=True)
 
+    # Asegurar max_allowed_packet amplio para leer actas gigantes con decenas de fotos base64
+    try:
+        run_mysql("SET GLOBAL max_allowed_packet = 536870912;")
+    except Exception:
+        pass
+
     print("Consultando actas con imagenes base64 incrustadas...")
     ids_out = run_mysql("SELECT id FROM actas WHERE contenido_html LIKE '%data:image/%' ORDER BY id ASC;")
     ids = [int(line.strip()) for line in ids_out.splitlines() if line.strip().isdigit()]
@@ -100,11 +107,11 @@ def main():
 
     for idx, acta_id in enumerate(ids, 1):
         try:
-            # Leer contenido_html en hex para evitar cualquier problema con saltos de linea o encoding
-            hex_out = run_mysql(f"SELECT HEX(contenido_html) FROM actas WHERE id = {acta_id};").strip()
-            if not hex_out:
+            # Leer contenido_html en HEX (solo caracteres 0-9A-F, 100% inmune a escapes \n del CLI mysql; soporta hasta 256MB con 512M packet)
+            hex_row = run_mysql(f"SELECT HEX(contenido_html) FROM actas WHERE id = {acta_id};").strip()
+            if not hex_row:
                 continue
-            html = decode_tolerant(bytes.fromhex(hex_out))
+            html = decode_tolerant(bytes.fromhex(hex_row))
             orig_len = len(html)
 
             acta_imgs = 0
