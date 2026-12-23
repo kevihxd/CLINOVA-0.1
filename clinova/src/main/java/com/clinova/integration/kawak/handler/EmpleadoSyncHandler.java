@@ -60,8 +60,10 @@ public class EmpleadoSyncHandler {
                 hv.setCedula(strOrDefault(dto.cedula(), "0"));
                 hv.setFechaNacimiento(parseFecha(dto.fechaNacimiento()));
                 hv.setFechaIngreso(parseFecha(dto.fechaIngreso()) != null ? parseFecha(dto.fechaIngreso()) : LocalDate.now());
-                hv.setFechaRetiro(parseFecha(dto.fechaRetiro()));
-                hv.setEstado(strOrDefault(dto.estado(), "ACTIVO"));
+                LocalDate fRetiro = parseFecha(dto.fechaRetiro());
+                hv.setFechaRetiro(fRetiro);
+                String estadoDefault = (fRetiro != null && !fRetiro.isAfter(LocalDate.now())) ? "RETIRADO" : "ACTIVO";
+                hv.setEstado(strOrDefault(dto.estado(), estadoDefault));
                 hv.setTipoContrato(dto.tipoContrato());
                 hv.setCorreoElectronico(dto.correoElectronico());
                 hv.setTelefono(dto.telefono());

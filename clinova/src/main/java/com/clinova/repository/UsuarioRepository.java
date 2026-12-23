@@ -34,6 +34,6 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     """)
     Optional<Usuario> findByIdWithPermisos(@Param("id") Long id);
 
-    @Query("SELECT DISTINCT u FROM Usuario u LEFT JOIN FETCH u.persona LEFT JOIN FETCH u.cargo ORDER BY u.id DESC")
+    @Query("SELECT DISTINCT u FROM Usuario u LEFT JOIN FETCH u.persona LEFT JOIN FETCH u.cargo LEFT JOIN FETCH u.hojaVida ORDER BY u.id DESC")
     List<Usuario> findAllOptimized();
 }

@@ -147,7 +147,7 @@ public class UsuarioService {
         map.put("tipoContrato", u.getTipoContrato());
         map.put("salario", u.getSalario());
         map.put("subsidioTransporte", u.getSubsidioTransporte());
-        map.put("estado", u.getEstado() != null ? u.getEstado() : "ACTIVO");
+        map.put("estado", (u.getEstado() != null && !u.getEstado().isBlank()) ? u.getEstado() : "ACTIVO");
         map.put("fechaRetiro", u.getFechaRetiro());
         map.put("pesvFecha", u.getPesvFecha());
         map.put("motivoRetiro", u.getMotivoRetiro());
@@ -179,13 +179,26 @@ public class UsuarioService {
         return map;
     }
 
+    private boolean esHojaVidaActiva(HojaVida hv) {
+        if (hv == null) return false;
+        if (hv.getFechaRetiro() != null && !hv.getFechaRetiro().isAfter(LocalDate.now())) {
+            return false;
+        }
+        String estadoRaw = hv.getEstado() != null ? hv.getEstado().trim().toUpperCase() : "";
+        if (estadoRaw.contains("INACTIVO") || estadoRaw.contains("RETIR") || estadoRaw.contains("DESCARTA")) {
+            return false;
+        }
+        return estadoRaw.equals("ACTIVO")
+                || estadoRaw.equals("CONTRATADO")
+                || estadoRaw.contains("ACTIVO");
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> obtenerReporteUsuarios() {
-        List<HojaVida> hojasVida = hojaVidaRepository.findAll();
+        List<HojaVida> hojasVida = hojaVidaRepository.findAllWithDetails();
         return hojasVida.stream().map(hv -> {
-            String nombre = (hv.getNombres() + " " + hv.getApellidos()).trim();
-            String estadoRaw = hv.getEstado() != null ? hv.getEstado().trim().toUpperCase() : "";
-            String estado = (estadoRaw.equals("ACTIVO") || estadoRaw.equals("CONTRATADO") || (estadoRaw.contains("ACTIVO") && !estadoRaw.contains("INACTIVO"))) ? "ACTIVO" : "INACTIVO";
+            String nombre = ((hv.getNombres() != null ? hv.getNombres() : "") + " " + (hv.getApellidos() != null ? hv.getApellidos() : "")).trim();
+            String estado = esHojaVidaActiva(hv) ? "ACTIVO" : "INACTIVO";
             String sede = hv.getSedes() != null && !hv.getSedes().isEmpty() ? hv.getSedes().get(0).getNombre() : "N/A";
             
             java.util.LinkedHashMap<Long, String> cargosOrdenados = new java.util.LinkedHashMap<>();
@@ -220,6 +233,8 @@ public class UsuarioService {
             map.put("eps", hv.getEps() != null ? hv.getEps() : "");
             map.put("afp", hv.getAfp() != null ? hv.getAfp() : "");
             map.put("cajaCompensacion", hv.getCajaCompensacion() != null ? hv.getCajaCompensacion() : "");
+            map.put("fechaRetiro", hv.getFechaRetiro() != null ? hv.getFechaRetiro().toString() : "");
+            map.put("estadoReal", hv.getEstado() != null ? hv.getEstado() : "");
             map.put("estado", estado);
             return map;
         }).toList();
@@ -519,7 +534,12 @@ public class UsuarioService {
         hojaVida.setSalario(dto.getSalario());
         hojaVida.setSubsidioTransporte(dto.getSubsidioTransporte());
         hojaVida.setFechaIngreso(fechaIngreso);
-        hojaVida.setEstado(dto.getEstado());
+        LocalDate fechaRetiroParsed = parseLocalDate(dto.getFechaRetiro());
+        if (dto.getEstado() != null && !dto.getEstado().isBlank()) {
+            hojaVida.setEstado(dto.getEstado().trim());
+        } else if (fechaRetiroParsed != null && !fechaRetiroParsed.isAfter(LocalDate.now())) {
+            hojaVida.setEstado("RETIRADO");
+        }
         String tipoContratoActualizar = dto.getTipoContrato();
         if ((tipoContratoActualizar == null || tipoContratoActualizar.isBlank()) && usuarioExistente.getRol() == Role.USER_PRACTICANTE) {
             if (hojaVida.getTipoContrato() == null || hojaVida.getTipoContrato().isBlank()) {
@@ -529,8 +549,14 @@ public class UsuarioService {
         if (tipoContratoActualizar != null && !tipoContratoActualizar.isBlank()) {
             hojaVida.setTipoContrato(tipoContratoActualizar);
         }
-        hojaVida.setFechaRetiro(parseLocalDate(dto.getFechaRetiro()));
-        hojaVida.setMotivoRetiro(dto.getMotivoRetiro());
+        if (fechaRetiroParsed != null) {
+            hojaVida.setFechaRetiro(fechaRetiroParsed);
+        } else if (dto.getEstado() != null && dto.getEstado().trim().equalsIgnoreCase("ACTIVO")) {
+            hojaVida.setFechaRetiro(null);
+        }
+        if (dto.getMotivoRetiro() != null) {
+            hojaVida.setMotivoRetiro(dto.getMotivoRetiro());
+        }
         hojaVida.setCorreoElectronico(sanitizarCorreo(dto.getCorreoElectronico(), usuarioExistente.getUsername(), dto.getNumeroDocumento()));
         hojaVida.setPesv(dto.getPesvFecha());
         hojaVida.setPerfilVacunacion(dto.getPerfilVacunacion());

@@ -48,7 +48,9 @@ public class UsuarioSyncHandler {
                 }
 
                 hv.setCorreoElectronico(dto.email());
-                hv.setEstado("ACTIVO");
+                if (hv.getEstado() == null || hv.getEstado().isBlank()) {
+                    hv.setEstado("ACTIVO");
+                }
                 hv.setFechaIngreso(hv.getFechaIngreso() != null ? hv.getFechaIngreso() : LocalDate.now());
                 hv.setFechaUltimaEdicion(LocalDateTime.now());
                 hv.setUsuarioUltimaEdicion("KAWAK_SYNC");

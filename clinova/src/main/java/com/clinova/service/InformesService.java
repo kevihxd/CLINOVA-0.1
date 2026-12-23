@@ -23,10 +23,13 @@ public class InformesService {
 
     private boolean isActivo(HojaVida hv) {
         if (hv == null) return false;
+        if (hv.getFechaRetiro() != null && !hv.getFechaRetiro().isAfter(java.time.LocalDate.now())) {
+            return false;
+        }
         String e = hv.getEstado();
-        if (e == null || e.trim().isEmpty()) return true;
+        if (e == null || e.trim().isEmpty()) return false;
         String upper = e.trim().toUpperCase();
-        return !upper.contains("INACTIVO") && !upper.contains("RETIRO") && !upper.contains("DESCARTA");
+        return !upper.contains("INACTIVO") && !upper.contains("RETIR") && !upper.contains("DESCARTA");
     }
 
     private boolean isActivoUsuario(Usuario u) {
