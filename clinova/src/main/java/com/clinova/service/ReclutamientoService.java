@@ -488,7 +488,7 @@ public class ReclutamientoService {
             }
 
             String modalidad = strOrDefault(body.get("modalidadEntrevista"), "PRESENCIAL").toUpperCase();
-            String lugarOEnlace = strOrNull(body.get("lugarOEnlaceEntrevista"));
+            String lugarOEnlace = "VIRTUAL".equals(modalidad) ? null : strOrNull(body.get("lugarOEnlaceEntrevista"));
             String notas = strOrNull(body.get("notasEvaluacion"));
             boolean enviarCorreo = body.get("enviarCorreo") == null || Boolean.parseBoolean(str(body.get("enviarCorreo")));
             String asuntoCustom = strOrNull(body.get("asuntoCorreo"));
@@ -625,15 +625,67 @@ public class ReclutamientoService {
         String horaFmt = p.getFechaEntrevista() != null ? p.getFechaEntrevista().format(fmtHora) : "Por confirmar";
         String sedeNombre = v.getSede() != null ? v.getSede().getNombre() : "IPS Clinical House";
         String cargoNombre = v.getCargo() != null ? v.getCargo().getNombre() : v.getTitulo();
-        String modalidad = p.getModalidadEntrevista() != null ? p.getModalidadEntrevista() : "PRESENCIAL";
-        String lugar = !isBlank(p.getLugarOEnlaceEntrevista()) ? p.getLugarOEnlaceEntrevista() : sedeNombre;
-        String obs = !isBlank(p.getNotasEvaluacion()) ? p.getNotasEvaluacion() : "Presentarse 10 minutos antes con documento de identidad.";
+        String modalidad = p.getModalidadEntrevista() != null ? p.getModalidadEntrevista().trim().toUpperCase() : "PRESENCIAL";
+        boolean esVirtual = "VIRTUAL".equals(modalidad);
+        String modalidadLabel = esVirtual ? "Virtual" : "Presencial";
+        String lugar = esVirtual ? "" : (!isBlank(p.getLugarOEnlaceEntrevista()) ? p.getLugarOEnlaceEntrevista() : sedeNombre);
+        String obs = !isBlank(p.getNotasEvaluacion()) ? p.getNotasEvaluacion().trim() : "";
 
-        String asuntoFinal = reemplazarVariables(asuntoBase, nombreCompleto, v.getTitulo(), cargoNombre, sedeNombre, fechaFmt, horaFmt, modalidad, lugar, obs);
-        String cuerpoTexto = reemplazarVariables(cuerpoBase, nombreCompleto, v.getTitulo(), cargoNombre, sedeNombre, fechaFmt, horaFmt, modalidad, lugar, obs);
+        String asuntoFinal = reemplazarVariables(asuntoBase, nombreCompleto, v.getTitulo(), cargoNombre, sedeNombre, fechaFmt, horaFmt, modalidadLabel, lugar, obs);
 
-        String cuerpoHtmlSeguro = escaparHtml(cuerpoTexto).replace("\n", "<br/>");
-        String htmlCompleto = construirHtmlCorreoInstitucional("Citación a Entrevista", "<div style='font-size:14px;line-height:1.65;color:#334155;'>" + cuerpoHtmlSeguro + "</div>");
+        String contenidoHtml;
+        if (!isBlank(cuerpoCustom)) {
+            String cuerpoProcesado = cuerpoCustom;
+            if (esVirtual) {
+                // Eliminar líneas de lugar si es virtual
+                cuerpoProcesado = cuerpoProcesado.replaceAll("(?m)^.*\\{lugar_o_enlace\\}.*\\r?\\n?", "");
+            }
+            String cuerpoTexto = reemplazarVariables(cuerpoProcesado, nombreCompleto, v.getTitulo(), cargoNombre, sedeNombre, fechaFmt, horaFmt, modalidadLabel, lugar,
+                    !isBlank(obs) ? obs : (esVirtual ? "Asegúrate de contar con buena conexión a internet." : "Presentarse 10 minutos antes con documento de identidad."));
+            contenidoHtml = "<div style='font-size:14px;line-height:1.65;color:#334155;'>"
+                    + escaparHtml(cuerpoTexto).replace("\n", "<br/>")
+                    + "</div>";
+        } else {
+            String badgeBg = esVirtual ? "#e0e7ff" : "#dbeafe";
+            String badgeColor = esVirtual ? "#3730a3" : "#1d4ed8";
+            StringBuilder card = new StringBuilder();
+            card.append("<p style='margin:0 0 14px;font-size:14px;color:#1e293b;'>Cordial saludo, <strong>")
+                    .append(escaparHtml(nombreCompleto))
+                    .append("</strong>:</p>");
+            card.append("<p style='margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;'>")
+                    .append("Desde el área de Talento Humano de <strong>IPS Clinical House</strong> nos complace informarte que tu perfil ha sido preseleccionado (<strong>APTO</strong>) para continuar en el proceso de selección de la vacante <strong>")
+                    .append(escaparHtml(v.getTitulo()))
+                    .append("</strong>.</p>");
+
+            card.append("<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px 20px;margin:0 0 18px;'>")
+                    .append("<div style='font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#64748b;margin-bottom:12px;'>Detalles de tu entrevista</div>")
+                    .append("<table style='width:100%;border-collapse:collapse;font-size:13.5px;color:#1e293b;'>")
+                    .append("<tr><td style='padding:6px 0;color:#64748b;width:130px;font-weight:600;'>Fecha:</td><td style='padding:6px 0;font-weight:700;'>").append(escaparHtml(fechaFmt)).append("</td></tr>")
+                    .append("<tr><td style='padding:6px 0;color:#64748b;font-weight:600;'>Hora:</td><td style='padding:6px 0;font-weight:700;'>").append(escaparHtml(horaFmt)).append("</td></tr>")
+                    .append("<tr><td style='padding:6px 0;color:#64748b;font-weight:600;'>Modalidad:</td><td style='padding:6px 0;'>")
+                    .append("<span style='display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:").append(badgeBg).append(";color:").append(badgeColor).append(";'>")
+                    .append(escaparHtml(modalidadLabel)).append("</span></td></tr>");
+
+            if (!esVirtual && !isBlank(lugar)) {
+                card.append("<tr><td style='padding:8px 0 4px;color:#64748b;font-weight:600;vertical-align:top;'>Ubicación:</td>")
+                        .append("<td style='padding:8px 0 4px;font-weight:700;color:#0f172a;'>").append(escaparHtml(lugar)).append("</td></tr>");
+            }
+            card.append("</table></div>");
+
+            if (!isBlank(obs)) {
+                card.append("<div style='background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 16px;margin:0 0 18px;font-size:13px;color:#78350f;'>")
+                        .append("<strong>Observaciones:</strong> ").append(escaparHtml(obs).replace("\n", "<br/>"))
+                        .append("</div>");
+            } else if (!esVirtual) {
+                card.append("<p style='margin:0 0 16px;font-size:13px;color:#475569;'>Por favor preséntate 10 minutos antes de la hora citada con tu documento de identidad.</p>");
+            }
+
+            card.append("<p style='margin:0 0 18px;font-size:13.5px;color:#334155;'>Por favor confirma tu asistencia respondiendo a este correo. ¡Te deseamos muchos éxitos!</p>")
+                    .append("<p style='margin:0;font-size:13.5px;color:#1e293b;'>Atentamente,<br/><strong>Talento Humano — IPS Clinical House</strong></p>");
+            contenidoHtml = card.toString();
+        }
+
+        String htmlCompleto = construirHtmlCorreoInstitucional("Citación a Entrevista", contenidoHtml);
         emailService.enviarCorreoHtml(p.getCorreo(), asuntoFinal, htmlCompleto);
     }
 
