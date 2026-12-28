@@ -294,13 +294,10 @@ public class ReclutamientoService {
                     "Postulación Recibida",
                     "<p>Cordial saludo, <strong>" + escaparHtml(nombre) + "</strong>:</p>"
                             + "<p>Hemos recibido correctamente tu hoja de vida para la vacante <strong>" + escaparHtml(v.getTitulo()) + "</strong>.</p>"
-                            + "<div style='background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:14px;margin:16px 0;'>"
-                            + "<p style='margin:0;font-size:13px;color:#0369a1;'><strong>Código de radicado:</strong> " + escaparHtml(p.getCodigoRadicado()) + "</p>"
-                            + "</div>"
                             + "<p>Nuestro equipo de Talento Humano revisará tu perfil y, en caso de avanzar a entrevista, nos comunicaremos contigo a este mismo correo electrónico.</p>"
                             + "<p style='margin-top:20px;'>Atentamente,<br/><strong>Talento Humano — IPS Clinical House</strong></p>"
             );
-            emailService.enviarCorreoHtml(p.getCorreo(), "Confirmación de postulación (" + p.getCodigoRadicado() + ") — IPS Clinical House", html);
+            emailService.enviarCorreoHtml(p.getCorreo(), "Confirmación de postulación — IPS Clinical House", html);
         } catch (Exception e) {
             log.warn("No se pudo enviar correo de confirmación a {}: {}", p.getCorreo(), e.getMessage());
         }
