@@ -47,6 +47,18 @@ public class HojaVidaController {
         }
     }
 
+    @GetMapping("/buscar")
+    public ResponseEntity<List<java.util.Map<String, Object>>> buscarRapido(
+            @RequestParam(name = "q", defaultValue = "") String q,
+            @RequestParam(name = "limit", defaultValue = "10") int limit) {
+        try {
+            return ResponseEntity.ok(hojaVidaService.buscarRapido(q, limit));
+        } catch (Exception e) {
+            log.error("Error en buscarRapido [q={}]: {}", q, e.getMessage(), e);
+            return ResponseEntity.ok(java.util.Collections.emptyList());
+        }
+    }
+
     @GetMapping("/cedula/{cedula}")
     public ResponseEntity<HojaVidaResponseDTO> obtenerPorCedula(@PathVariable String cedula) {
         try {

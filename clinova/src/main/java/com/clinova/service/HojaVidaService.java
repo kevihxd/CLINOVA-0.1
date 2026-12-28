@@ -328,6 +328,34 @@ public class HojaVidaService {
     }
 
     @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> buscarRapido(String query, int limit) {
+        if (query == null || query.trim().length() < 2) {
+            return java.util.Collections.emptyList();
+        }
+        String term = query.trim();
+        int safeLimit = Math.max(1, Math.min(limit, 25));
+        List<HojaVida> matches = hojaVidaRepository.buscarPorCedulaONombre(term, org.springframework.data.domain.PageRequest.of(0, safeLimit));
+        List<java.util.Map<String, Object>> res = new ArrayList<>(matches.size());
+        for (HojaVida hv : matches) {
+            String nombre = ((hv.getNombres() != null ? hv.getNombres() : "") + " " + (hv.getApellidos() != null ? hv.getApellidos() : "")).replaceAll("\\s+", " ").trim();
+            String cargo = "N/A";
+            if (hv.getUsuario() != null && hv.getUsuario().getCargo() != null && hv.getUsuario().getCargo().getNombre() != null) {
+                cargo = hv.getUsuario().getCargo().getNombre();
+            } else if (hv.getCargos() != null && !hv.getCargos().isEmpty() && hv.getCargos().get(0) != null) {
+                cargo = hv.getCargos().get(0).getNombre();
+            }
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("id", hv.getId());
+            m.put("documento", hv.getCedula() != null ? hv.getCedula() : "");
+            m.put("nombre", nombre);
+            m.put("cargo", cargo);
+            m.put("estado", hv.getEstado() != null ? hv.getEstado() : "ACTIVO");
+            res.add(m);
+        }
+        return res;
+    }
+
+    @Transactional(readOnly = true)
     public HojaVidaResponseDTO obtenerHojaVidaPorCedula(String query) {
         if (query == null || query.trim().isEmpty()) {
             throw new RuntimeException("Criterio de búsqueda vacío");

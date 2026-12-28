@@ -118,6 +118,7 @@ public class HojaVida {
     private Usuario usuario;
 
     @ManyToMany(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 200)
     @JoinTable(
             name = "hojas_vida_cargos",
             joinColumns = @JoinColumn(name = "hoja_vida_id"),
@@ -127,6 +128,7 @@ public class HojaVida {
     private List<Cargo> cargos;
 
     @ManyToMany(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 200)
     @JoinTable(
             name = "hojas_vida_sedes",
             joinColumns = @JoinColumn(name = "hoja_vida_id"),
