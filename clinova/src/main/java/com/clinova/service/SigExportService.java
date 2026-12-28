@@ -184,9 +184,23 @@ public class SigExportService {
                 Row r4 = sheet.getRow(3);
                 if (r4 != null && r4.getCell(31) != null) r4.getCell(31).setBlank();
 
-                // Fecha de Actualización en B6 (row 5, col 1)
+                // Si todos los riesgos pertenecen a un mismo proceso, actualizar C4 ("PROCESO: ...")
+                if (r4 != null && !riesgos.isEmpty()) {
+                    Set<String> procesosUnicos = new LinkedHashSet<>();
+                    for (SigRiesgoAdministrativo r : riesgos) {
+                        if (r.getProceso() != null && !r.getProceso().isBlank()) {
+                            procesosUnicos.add(r.getProceso().trim().toUpperCase());
+                        }
+                    }
+                    if (procesosUnicos.size() == 1) {
+                        setString(r4, 2, "PROCESO:  " + procesosUnicos.iterator().next());
+                    }
+                }
+
+                // B6 conserva la etiqueta "Fecha de Actualización"; la fecha real va en C6 (row 5, col 2)
                 Row r6 = getOrCreateRow(sheet, 5);
-                setString(r6, 1, "Fecha de Actualización: " + LocalDate.now().format(FMT_DDMMYYYY));
+                setString(r6, 1, "Fecha de Actualización");
+                setString(r6, 2, LocalDate.now().format(FMT_DDMMYYYY));
 
                 int startRowIdx = 10; // Fila 11 en Excel
                 Row templateRow = sheet.getRow(startRowIdx);
@@ -213,9 +227,9 @@ public class SigExportService {
                     setString(row, 1, r.getProceso());               // B
                     setString(row, 2, r.getFactorRiesgo());          // C
                     if ("EXTERNO".equalsIgnoreCase(r.getTipoRiesgo())) {
-                        setString(row, 4, "X");                      // E Externo
+                        setString(row, 4, "x");                      // E Externo
                     } else {
-                        setString(row, 3, "X");                      // D Interno
+                        setString(row, 3, "x");                      // D Interno
                     }
                     setString(row, 5, r.getCausa());                 // F
                     setString(row, 6, r.getRiesgo());                // G
@@ -223,31 +237,31 @@ public class SigExportService {
 
                     // Probabilidad Inherente 1..5 -> cols I(8)..M(12)
                     if (r.getProbInherente() != null && r.getProbInherente() >= 1 && r.getProbInherente() <= 5) {
-                        setString(row, 7 + r.getProbInherente(), "X");
+                        setString(row, 7 + r.getProbInherente(), "x");
                     }
                     // Impacto Inherente 1..5 -> cols N(13)..R(17)
                     if (r.getImpactoInherente() != null && r.getImpactoInherente() >= 1 && r.getImpactoInherente() <= 5) {
-                        setString(row, 12 + r.getImpactoInherente(), "X");
+                        setString(row, 12 + r.getImpactoInherente(), "x");
                     }
-                    // Calificación Nivel Riesgo Inherente -> col S(18)
+                    // Calificación Nivel Riesgo Inherente -> col S(18) con texto institucional completo
                     String nInh = r.getNivelInherente() != null ? r.getNivelInherente().toUpperCase() : "";
-                    Cell cInh = setString(row, 18, nInh);
+                    Cell cInh = setString(row, 18, formatRiskZoneLabel(nInh));
                     if (badgeStyles.containsKey(nInh)) cInh.setCellStyle(badgeStyles.get(nInh));
 
                     setString(row, 19, r.getDescripcionControles()); // T
 
                     // Estado de los controles -> U(20), V(21), W(22), X(23)
                     String est = r.getEstadoControl() != null ? r.getEstadoControl().toUpperCase() : "";
-                    if ("NO_EXISTE".equals(est)) setString(row, 20, "X");
-                    else if ("NO_EFECTIVO".equals(est)) setString(row, 21, "X");
-                    else if ("NO_DOCUMENTADO".equals(est)) setString(row, 22, "X");
-                    else if ("DOCUMENTADO_EFECTIVO".equals(est)) setString(row, 23, "X");
+                    if ("NO_EXISTE".equals(est)) setString(row, 20, "x");
+                    else if ("NO_EFECTIVO".equals(est)) setString(row, 21, "x");
+                    else if ("NO_DOCUMENTADO".equals(est)) setString(row, 22, "x");
+                    else if ("DOCUMENTADO_EFECTIVO".equals(est)) setString(row, 23, "x");
 
                     // Riesgo Residual -> Y(24), Z(25), AA(26)
                     if (r.getProbResidual() != null) setNumeric(row, 24, r.getProbResidual());
                     if (r.getImpactoResidual() != null) setNumeric(row, 25, r.getImpactoResidual());
                     String nRes = r.getNivelResidual() != null ? r.getNivelResidual().toUpperCase() : "";
-                    Cell cRes = setString(row, 26, nRes);
+                    Cell cRes = setString(row, 26, formatRiskZoneLabel(nRes));
                     if (badgeStyles.containsKey(nRes)) cRes.setCellStyle(badgeStyles.get(nRes));
 
                     setString(row, 27, r.getTratamiento());          // AB
@@ -675,12 +689,23 @@ public class SigExportService {
         }
     }
 
+    private String formatRiskZoneLabel(String code) {
+        if (code == null) return "";
+        return switch (code.trim().toUpperCase()) {
+            case "B" -> "Zona de riesgo Baja";
+            case "M" -> "Zona de riesgo Moderada";
+            case "A" -> "Zona de riesgo alta";
+            case "E" -> "Zona de riesgo Extrema";
+            default -> code;
+        };
+    }
+
     private Map<String, XSSFCellStyle> buildRiskZoneStyles(XSSFWorkbook wb) {
         Map<String, XSSFCellStyle> map = new HashMap<>();
-        map.put("B", makeColoredBadge(wb, new java.awt.Color(34, 197, 94), new java.awt.Color(255, 255, 255)));
-        map.put("M", makeColoredBadge(wb, new java.awt.Color(250, 204, 21), new java.awt.Color(15, 23, 42)));
-        map.put("A", makeColoredBadge(wb, new java.awt.Color(249, 115, 22), new java.awt.Color(255, 255, 255)));
-        map.put("E", makeColoredBadge(wb, new java.awt.Color(220, 38, 38), new java.awt.Color(255, 255, 255)));
+        map.put("B", makeColoredBadge(wb, new java.awt.Color(0, 176, 240), new java.awt.Color(15, 23, 42)));
+        map.put("M", makeColoredBadge(wb, new java.awt.Color(255, 255, 0), new java.awt.Color(15, 23, 42)));
+        map.put("A", makeColoredBadge(wb, new java.awt.Color(255, 204, 0), new java.awt.Color(15, 23, 42)));
+        map.put("E", makeColoredBadge(wb, new java.awt.Color(255, 51, 0), new java.awt.Color(255, 255, 255)));
         return map;
     }
 
@@ -698,6 +723,7 @@ public class SigExportService {
         style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
         style.setAlignment(HorizontalAlignment.CENTER);
         style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setWrapText(true);
         style.setBorderTop(BorderStyle.THIN);
         style.setBorderBottom(BorderStyle.THIN);
         style.setBorderLeft(BorderStyle.THIN);
