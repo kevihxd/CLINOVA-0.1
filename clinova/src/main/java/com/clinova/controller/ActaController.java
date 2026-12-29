@@ -32,6 +32,11 @@ public class ActaController {
         return ResponseEntity.ok(actaService.obtenerTodas());
     }
 
+    @GetMapping("/procesos")
+    public ResponseEntity<List<String>> obtenerProcesos() {
+        return ResponseEntity.ok(actaService.obtenerProcesosDisponibles());
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ActaDTO> obtenerPorId(@PathVariable Long id) {
         return ResponseEntity.ok(actaService.obtenerPorId(id));

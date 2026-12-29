@@ -22,4 +22,7 @@ public interface ActaRepository extends JpaRepository<Acta, Long> {
            "a.quienCita, a.confidencial, a.elaborador, a.area, a.palabrasClave, a.compromisosAprobacion, " +
            "a.convertirDocumento, a.requiereAprobacionActa, null, a.fechaCreacion) FROM Acta a ORDER BY a.id DESC")
     List<Acta> findAllResumen();
+
+    @Query("SELECT DISTINCT TRIM(a.proceso) FROM Acta a WHERE a.proceso IS NOT NULL AND TRIM(a.proceso) <> '' ORDER BY TRIM(a.proceso)")
+    List<String> findDistinctProcesos();
 }

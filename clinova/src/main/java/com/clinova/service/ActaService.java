@@ -143,6 +143,11 @@ public class ActaService {
     }
 
     @Transactional(readOnly = true)
+    public List<String> obtenerProcesosDisponibles() {
+        return actaRepository.findDistinctProcesos();
+    }
+
+    @Transactional(readOnly = true)
     public ActaDTO obtenerPorId(Long id) {
         return mapearADto(buscarActaPorId(id));
     }
