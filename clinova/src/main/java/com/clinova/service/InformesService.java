@@ -3,6 +3,7 @@ package com.clinova.service;
 import com.clinova.dto.*;
 import com.clinova.entity.*;
 import com.clinova.repository.*;
+import com.clinova.util.TextSanitizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +41,7 @@ public class InformesService {
 
     @Transactional(readOnly = true)
     public List<ReporteVacunacionDTO> generarReporteVacunacion() {
-        return hojaVidaRepository.findAll().stream()
+        return hojaVidaRepository.findAllWithDetails().stream()
                 .filter(this::isActivo)
                 .map(this::mapearVacunacion)
                 .collect(Collectors.toList());
@@ -48,7 +49,7 @@ public class InformesService {
 
     @Transactional(readOnly = true)
     public List<ReporteTalentoHumanoDTO> generarReporteTalentoHumano() {
-        return hojaVidaRepository.findAll().stream()
+        return hojaVidaRepository.findAllWithDetails().stream()
                 .filter(this::isActivo)
                 .map(this::mapearTalentoHumano)
                 .collect(Collectors.toList());
@@ -95,12 +96,12 @@ public class InformesService {
         if (hv == null) return "";
         java.util.LinkedHashMap<Long, String> ordenados = new java.util.LinkedHashMap<>();
         if (hv.getUsuario() != null && hv.getUsuario().getCargo() != null && hv.getUsuario().getCargo().getId() != null) {
-            ordenados.put(hv.getUsuario().getCargo().getId(), hv.getUsuario().getCargo().getNombre());
+            ordenados.put(hv.getUsuario().getCargo().getId(), TextSanitizer.cleanMojibake(hv.getUsuario().getCargo().getNombre()));
         }
         if (hv.getCargos() != null) {
             for (Cargo c : hv.getCargos()) {
                 if (c != null && c.getId() != null) {
-                    ordenados.putIfAbsent(c.getId(), c.getNombre());
+                    ordenados.putIfAbsent(c.getId(), TextSanitizer.cleanMojibake(c.getNombre()));
                 }
             }
         }
@@ -109,31 +110,34 @@ public class InformesService {
 
     private String todasLasSedes(HojaVida hv) {
         if (hv == null || hv.getSedes() == null || hv.getSedes().isEmpty()) return "";
-        return hv.getSedes().stream().map(Sede::getNombre).collect(Collectors.joining(", "));
+        return hv.getSedes().stream()
+                .map(s -> TextSanitizer.cleanMojibake(s.getNombre()))
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.joining(", "));
     }
 
     private ReporteTalentoHumanoDTO mapearTalentoHumano(HojaVida hv) {
         return new ReporteTalentoHumanoDTO(
-                nvl(hv.getCedula()),
-                nvl(hv.getNombres()),
-                nvl(hv.getApellidos()),
+                TextSanitizer.normalizarDocumento(hv.getCedula()),
+                TextSanitizer.cleanMojibake(hv.getNombres()),
+                TextSanitizer.cleanMojibake(hv.getApellidos()),
                 todosLosCargos(hv),
                 todasLasSedes(hv),
-                nvl(hv.getTipoContrato()),
-                nvl(hv.getEstado()),
-                nvl(hv.getArl()),
-                nvl(hv.getEps()),
-                nvl(hv.getAfp()),
-                nvl(hv.getCajaCompensacion()),
+                TextSanitizer.cleanMojibake(hv.getTipoContrato()),
+                TextSanitizer.cleanMojibake(hv.getEstado()),
+                TextSanitizer.cleanMojibake(hv.getArl()),
+                TextSanitizer.cleanMojibake(hv.getEps()),
+                TextSanitizer.cleanMojibake(hv.getAfp()),
+                TextSanitizer.cleanMojibake(hv.getCajaCompensacion()),
                 hv.getSalario(),
-                nvl(hv.getSubsidioTransporte()),
+                TextSanitizer.cleanMojibake(hv.getSubsidioTransporte()),
                 hv.getFechaIngreso(),
                 hv.getFechaRetiro(),
-                nvl(hv.getMotivoRetiro()),
+                TextSanitizer.cleanMojibake(hv.getMotivoRetiro()),
                 nvl(hv.getTelefono()),
                 nvl(hv.getCorreoElectronico()),
-                nvl(hv.getDireccionResidencia()),
-                nvl(hv.getContactoEmergencia()),
+                TextSanitizer.cleanMojibake(hv.getDireccionResidencia()),
+                TextSanitizer.cleanMojibake(hv.getContactoEmergencia()),
                 nvl(hv.getTelefonoContactoEmergencia())
         );
     }
@@ -143,14 +147,14 @@ public class InformesService {
         if (detalle.isEmpty()) detalle = "Sin registro";
 
         return new ReporteVacunacionDTO(
-                nvl(hv.getCedula()),
-                nvl(hv.getNombres()),
-                nvl(hv.getApellidos()),
+                TextSanitizer.normalizarDocumento(hv.getCedula()),
+                TextSanitizer.cleanMojibake(hv.getNombres()),
+                TextSanitizer.cleanMojibake(hv.getApellidos()),
                 todosLosCargos(hv),
                 todasLasSedes(hv),
-                nvl(hv.getArl()),
-                nvl(hv.getEps()),
-                nvl(hv.getPerfilVacunacion()),
+                TextSanitizer.cleanMojibake(hv.getArl()),
+                TextSanitizer.cleanMojibake(hv.getEps()),
+                TextSanitizer.cleanMojibake(hv.getPerfilVacunacion()),
                 detalle,
                 determinarSemaforo(detalle)
         );

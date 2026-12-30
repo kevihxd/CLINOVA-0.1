@@ -23,4 +23,7 @@ public interface SoporteRepository extends JpaRepository<Soporte, Long> {
 
     @Query("SELECT s FROM Soporte s LEFT JOIN FETCH s.hojaVida WHERE s.id = :id")
     Optional<Soporte> findByIdWithHojaVida(@Param("id") Long id);
+
+    @Query("SELECT s.hojaVida.id, UPPER(s.tipoDocumento) FROM Soporte s WHERE s.hojaVida IS NOT NULL AND s.tipoDocumento IS NOT NULL AND (s.estado IS NULL OR UPPER(s.estado) <> 'RECHAZADO')")
+    List<Object[]> findAllHojaVidaIdAndTipoDocumentoActivos();
 }
