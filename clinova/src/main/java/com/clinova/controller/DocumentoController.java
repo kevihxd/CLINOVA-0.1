@@ -3,8 +3,10 @@ package com.clinova.controller;
 import com.clinova.dto.DocumentoHistorialDTO;
 import com.clinova.dto.StructureResponses;
 import com.clinova.entity.Documento;
+import com.clinova.entity.TipoDocumento;
 import com.clinova.entity.Usuario;
 import com.clinova.repository.DocumentoRepository;
+import com.clinova.repository.TipoDocumentoRepository;
 import com.clinova.service.DocumentoHistorialService;
 import com.clinova.service.FileLocatorService;
 import jakarta.annotation.PostConstruct;
@@ -40,6 +42,7 @@ import java.util.UUID;
 public class DocumentoController {
 
     private final DocumentoRepository repository;
+    private final TipoDocumentoRepository tipoDocumentoRepository;
     private final DocumentoHistorialService historialService;
     private final FileLocatorService fileLocator;
     private final com.clinova.service.DocumentoPermissionEvaluator permissionEvaluator;
@@ -291,7 +294,7 @@ public class DocumentoController {
     @GetMapping("/debug-files")
     public ResponseEntity<?> debugFiles(@RequestParam(value = "q", required = false) String query) {
         Map<String, Object> debugInfo = new LinkedHashMap<>();
-        debugInfo.put("jarVersion", "v20-consolidadoThPthFo08-20261230");
+        debugInfo.put("jarVersion", "v21-prefijosKawakTiposDoc-20261230");
         debugInfo.put("fileIndexSize", fileLocator.getIndexSize());
         debugInfo.put("rootUploads", fileLocator.getRootUploads());
         if (query != null && !query.isBlank()) {
@@ -1271,34 +1274,85 @@ public class DocumentoController {
         return siglas.length() > 6 ? siglas.substring(0, 6) : siglas;
     }
 
-    private String abreviarTipo(String tipo) {
+    String abreviarTipo(String tipo) {
         if (tipo == null || tipo.isBlank()) return "DOC";
-        String t = tipo.trim().toUpperCase()
-                .replace("Á", "A").replace("É", "E").replace("Í", "I").replace("Ó", "O").replace("Ú", "U");
-        if (t.length() <= 4 && t.matches("^[A-Z]+$")) return t;
-        return switch (t) {
-            case "PROCEDIMIENTO"    -> "PR";
-            case "PROTOCOLO"        -> "PT";
+        String t = normalizarTexto(tipo);
+
+        // Prioridad 1: consultar tabla tipos_documento (BD como fuente de verdad)
+        List<TipoDocumento> catalogo = null;
+        try {
+            if (tipoDocumentoRepository != null) {
+                catalogo = tipoDocumentoRepository.findAll();
+            }
+        } catch (Exception e) {
+            log.warn("No se pudo consultar tipos_documento para abreviar '{}': {}", tipo, e.getMessage());
+        }
+
+        if (catalogo != null) {
+            for (TipoDocumento td : catalogo) {
+                if (td != null && td.getNombre() != null && td.getPrefijo() != null && !td.getPrefijo().isBlank()) {
+                    if (normalizarTexto(td.getNombre()).equals(t)) {
+                        return td.getPrefijo().trim().toUpperCase(java.util.Locale.ROOT);
+                    }
+                }
+            }
+        }
+
+        // Prioridad 2: mapa oficial Kawak (siempre ANTES de cualquier chequeo length <= 4)
+        String oficial = switch (t) {
             case "FORMATO"          -> "FO";
-            case "MANUAL"           -> "MA";
+            case "REGISTRO"         -> "RE";
+            case "AFICHE"           -> "AF";
+            case "ANEXO"            -> "ANEXO";
+            case "CARACTERIZACION"  -> "CAR";
+            case "FOLLETO"          -> "FLL";
             case "GUIA"             -> "GU";
-            case "INSTRUCTIVO"      -> "IN";
-            case "POLITICA"         -> "PO";
-            case "PROGRAMA"         -> "PG";
+            case "INDICADOR"        -> "IND";
+            case "INSTRUCTIVO"      -> "INS";
+            case "MANUAL"           -> "MA";
             case "PLAN"             -> "PL";
+            case "POLITICA"         -> "PO";
+            case "PROCEDIMIENTO"    -> "PR";
+            case "PROGRAMA"         -> "PG";
+            case "PROTOCOLO"        -> "PT";
+            case "REGLAMENTO"       -> "RG";
+            case "TEST"             -> "TS";
+            case "ESCALA"           -> "ES";
+            case "TABLA MEDICA"     -> "TA";
+            case "CARTILLA"         -> "CART";
             case "INFORME"          -> "IF";
             case "ACTA"             -> "AC";
-            case "FOLLETO"          -> "FL";
-            case "AFICHE"           -> "AF";
             case "RESOLUCION"       -> "RS";
             case "CIRCULAR"         -> "CI";
-            case "REGISTRO"         -> "RG";
-            case "CARACTERIZACION"  -> "CAR";
-            default -> {
-                String consonants = t.replaceAll("[AEIOU ]", "");
-                yield consonants.length() >= 2 ? consonants.substring(0, Math.min(3, consonants.length())) : "DOC";
-            }
+            case "DOCUMENTO"        -> "DOC";
+            default                 -> null;
         };
+        if (oficial != null) return oficial;
+
+        // Prioridad 3: si el parámetro ya coincide con un prefijo existente en tipos_documento
+        if (catalogo != null) {
+            for (TipoDocumento td : catalogo) {
+                if (td != null && td.getPrefijo() != null && !td.getPrefijo().isBlank()) {
+                    String pref = td.getPrefijo().trim().toUpperCase(java.util.Locale.ROOT);
+                    if (pref.equals(t)) {
+                        return pref;
+                    }
+                }
+            }
+        }
+
+        // Prioridad 4: fallback final (solo si no coincidió con BD ni mapa Kawak)
+        if (t.length() <= 4 && t.matches("^[A-Z]+$")) return t;
+        String consonants = t.replaceAll("[AEIOU ]", "");
+        return consonants.length() >= 2 ? consonants.substring(0, Math.min(3, consonants.length())) : "DOC";
+    }
+
+    private String normalizarTexto(String raw) {
+        if (raw == null) return "";
+        String nfd = java.text.Normalizer.normalize(raw.trim(), java.text.Normalizer.Form.NFD);
+        return nfd.replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .replaceAll("\\s+", " ")
+                .toUpperCase(java.util.Locale.ROOT);
     }
 
     private boolean isInvalidPath(String path) {
